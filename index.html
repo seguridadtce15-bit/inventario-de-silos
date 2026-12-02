@@ -74,7 +74,6 @@
   .rotate-hint { position: absolute; bottom: 9px; left: 12px; font-size: 0.68rem; color: var(--accent); opacity: 0.85; pointer-events: none; }
   .controls-card { background: var(--panel); border-radius: 14px; padding: 12px; border: 1px solid var(--border); }
   .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-  .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
   .field label { display: flex; justify-content: space-between; font-size: 0.71rem; color: var(--muted); margin-bottom: 3px; font-weight: 600; }
   select, input[type="number"] {
     width: 100%; padding: 9px 9px; border-radius: 8px; border: 1px solid var(--border);
@@ -123,15 +122,22 @@ const SILOS = [
   { id: 11, h: 21.60, d: 22.6 }
 ];
 
-// Ángulos por condición operativa: [Seco/Fluido, Estándar, Húmedo/Compactado]
+// a0 = Seco/Fluido, a1 = Estándar, a2 = Húmedo/Compacto
 const PRODUCTS = {
-  "Vacío":             { dens: 0,     angles:,       base: "#475569", hi: "#64748b", lo: "#334155", edge: "#64748b" },
-  "Trigo":             { dens: 0.78,  angles:,    base: "#c88a36", hi: "#dfa855", lo: "#9e661e", edge: "#f3c677" },
-  "Trigo Suave":       { dens: 0.75,  angles:,    base: "#dfb858", hi: "#f2d279", lo: "#b58e34", edge: "#fae094" },
-  "Maíz Amarillo":     { dens: 0.751, angles: [19.5, 21.5, 26],base: "#eab308", hi: "#facc15", lo: "#ca8a04", edge: "#fef08a" },
-  "Arroz con Cáscara": { dens: 0.58,  angles:,    base: "#c9a66b", hi: "#dec089", lo: "#9e7c44", edge: "#ebd3a5" }
+  "Vacío":             { dens: 0,     a0: 0,    a1: 0,    a2: 0,  base: "#475569", hi: "#64748b", lo: "#334155", edge: "#64748b" },
+  "Trigo":             { dens: 0.78,  a0: 24,   a1: 27,   a2: 31, base: "#c88a36", hi: "#dfa855", lo: "#9e661e", edge: "#f3c677" },
+  "Trigo Suave":       { dens: 0.75,  a0: 25,   a1: 28,   a2: 32, base: "#dfb858", hi: "#f2d279", lo: "#b58e34", edge: "#fae094" },
+  "Maíz Amarillo":     { dens: 0.751, a0: 19.5, a1: 21.5, a2: 26, base: "#eab308", hi: "#facc15", lo: "#ca8a04", edge: "#fef08a" },
+  "Arroz con Cáscara": { dens: 0.58,  a0: 30,   a1: 34,   a2: 38, base: "#c9a66b", hi: "#dec089", lo: "#9e7c44", edge: "#ebd3a5" }
 };
 
+function getAngleByCond(prodName, condIdx) {
+  const p = PRODUCTS[prodName];
+  if (!p) return 21.5;
+  if (condIdx === 0) return p.a0;
+  if (condIdx === 2) return p.a2;
+  return p.a1;
+}
 
 const TEXTURES = {};
 function getGrainPattern(ctx, prodName) {
@@ -158,7 +164,7 @@ function getGrainPattern(ctx, prodName) {
   return pat;
 }
 
-let state = JSON.parse(localStorage.getItem("silos_tce_m_v2")) || {};
+let state = JSON.parse(localStorage.getItem("silos_tce_v3")) || {};
 let currentId = 1, yaw = -0.65, pitch = 0.42, zoom = 1.0;
 
 SILOS.forEach(function(s) {
@@ -167,7 +173,7 @@ SILOS.forEach(function(s) {
   }
 });
 
-function save() { localStorage.setItem("silos_tce_m_v2", JSON.stringify(state)); }
+function save() { localStorage.setItem("silos_tce_v3", JSON.stringify(state)); }
 
 function calcSilo(s, st) {
   const R = s.d / 2, area = Math.PI * R * R, maxVol = area * s.h;
@@ -395,7 +401,7 @@ function render() {
 
   const condNames = ["Seco / Fluido", "Estándar (Normal)", "Húmedo / Compacto"];
   const condOpts = condNames.map(function(cn, idx) {
-    const angVal = isEmpty ? 0 : PRODUCTS[st.prod].angles[idx];
+    const angVal = getAngleByCond(st.prod, idx);
     return '<option value="' + idx + '"' + (st.cond === idx ? " selected" : "") + '>' + cn + (isEmpty ? "" : " (" + angVal + "°)") + '</option>';
   }).join("");
 
@@ -425,14 +431,14 @@ function render() {
   document.getElementById("inProd").onchange = function(e) {
     st.prod = e.target.value; st.dens = PRODUCTS[st.prod].dens;
     if (st.prod !== "Vacío") {
-      st.angle = PRODUCTS[st.prod].angles[st.cond];
+      st.angle = getAngleByCond(st.prod, st.cond);
       if (st.emptyM >= s.h) st.emptyM = parseFloat((s.h / 2).toFixed(2));
     } else { st.emptyM = s.h; }
     save(); render();
   };
   document.getElementById("inCond").onchange = function(e) {
     st.cond = parseInt(e.target.value);
-    if (st.prod !== "Vacío") st.angle = PRODUCTS[st.prod].angles[st.cond];
+    if (st.prod !== "Vacío") st.angle = getAngleByCond(st.prod, st.cond);
     save(); render();
   };
   document.getElementById("inDens").onchange = function(e) { st.dens = parseFloat(e.target.value) || 0; save(); render(); };
