@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Inventario de Silos - Terminales de Cargas Especializadas</title>
+<style>
+  :root {
+    --bg: #070d19; --panel: #111827; --card: #1e293b;
+    --border: #334155; --text: #f8fafc; --muted: #94a3b8;
+    --accent: #38bdf8; --green: #10b981;
+  }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+  body {
+    background: var(--bg); color: var(--text); margin: 0; padding: 10px;
+    max-width: 480px; margin-left: auto; margin-right: auto;
+  }
+  .brand-header { text-align: center; padding: 4px 0 8px 0; }
+  .brand-header .company {
+    font-size: 0.72rem; font-weight: 800; letter-spacing: 1.4px;
+    text-transform: uppercase; color: var(--accent); display: block;
+  }
+  .brand-header h1 { margin: 2px 0 0 0; font-size: 1.18rem; font-weight: 800; color: #fff; }
+  .top-bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .silo-selector {
+    flex-grow: 1; padding: 11px 12px; border-radius: 12px;
+    background: var(--card); color: #fff; border: 2px solid var(--accent);
+    font-size: 1rem; font-weight: 700; outline: none;
+  }
+  .btn-top {
+    padding: 11px 13px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--card); color: var(--text); font-weight: 700; cursor: pointer;
+  }
+  .btn-top.pdf { border-color: var(--green); color: #34d399; }
+  .global-bar {
+    display: flex; justify-content: space-between; background: var(--panel);
+    padding: 7px 12px; border-radius: 10px; border: 1px solid var(--border);
+    font-size: 0.78rem; margin-bottom: 10px; color: var(--muted);
+  }
+  .global-bar strong { color: #fff; font-size: 0.88rem; }
+  .stage-3d {
+    position: relative; width: 100%; height: 350px;
+    background: radial-gradient(circle at 50% 50%, #1e293b 0%, #050914 82%);
+    border-radius: 16px; border: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden; margin-bottom: 10px; touch-action: none; cursor: grab;
+    box-shadow: inset 0 0 35px rgba(0,0,0,0.9); user-select: none;
+  }
+  .stage-3d:active { cursor: grabbing; }
+  .stage-hud-top {
+    position: absolute; top: 10px; left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none; z-index: 10;
+  }
+  .hud-badge {
+    background: rgba(15, 23, 42, 0.85); padding: 5px 9px;
+    border-radius: 8px; border: 1px solid var(--border);
+    font-size: 0.72rem; color: var(--muted); line-height: 1.35;
+  }
+  .hud-tons {
+    text-align: right; background: rgba(15, 23, 42, 0.88);
+    padding: 5px 10px; border-radius: 10px; border: 1px solid #059669;
+  }
+  .hud-tons .big { font-size: 1.3rem; font-weight: 800; color: #34d399; display: block; }
+  .hud-tons .sub { font-size: 0.7rem; color: var(--muted); }
+  .zoom-pad {
+    position: absolute; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 15;
+  }
+  .z-btn {
+    width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border);
+    background: rgba(30, 41, 59, 0.9); color: #fff; font-size: 1.1rem; font-weight: 800;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+  }
+  .rotate-hint { position: absolute; bottom: 9px; left: 12px; font-size: 0.68rem; color: var(--accent); opacity: 0.85; pointer-events: none; }
+  .controls-card { background: var(--panel); border-radius: 14px; padding: 12px; border: 1px solid var(--border); }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+  .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+  .field label { display: flex; justify-content: space-between; font-size: 0.71rem; color: var(--muted); margin-bottom: 3px; font-weight: 600; }
+  select, input[type="number"] {
+    width: 100%; padding: 8px 9px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--card); color: #fff; font-size: 0.88rem; font-weight: 600;
+  }
+  input[type="range"] { width: 100%; accent-color: var(--accent); margin: 2px 0 8px 0; }
+  .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; background: var(--bg); padding: 4px; border-radius: 10px; margin-bottom: 8px; }
+  .mode-btn { padding: 8px 2px; border: none; border-radius: 7px; font-size: 0.72rem; font-weight: 700; cursor: pointer; background: transparent; color: var(--muted); }
+  .mode-btn.active { background: var(--accent); color: #0f172a; }
+  .breakdown { display: flex; justify-content: space-between; font-size: 0.72rem; background: var(--bg); padding: 7px 9px; border-radius: 8px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="brand-header">
+  <span class="company">Terminales de Cargas Especializadas</span>
+  <h1>Inventario de Silos</h1>
+</div>
+<div class="top-bar">
+  <select id="siloSelect" class="silo-selector"></select>
+  <button class="btn-top pdf" id="btnPDF">PDF</button>
+  <button class="btn-top" id="btnReset">↺</button>
+</div>
+<div class="global-bar" id="globalBar"></div>
+<div class="stage-3d" id="stage3d">
+  <div class="stage-hud-top">
+    <div class="hud-badge" id="hudDims"></div>
+    <div class="hud-tons">
+      <span class="big" id="hudTons">0.00 t</span>
+      <span class="sub" id="hudVol">0 m³ (0%)</span>
+    </div>
+  </div>
+  <canvas id="canvas3d" width="460" height="350"></canvas>
+  <div class="rotate-hint">✥ 1 dedo: Girar 360° X/Y • 2 dedos / Rueda: Zoom</div>
+  <div class="zoom-pad">
+    <button class="z-btn" id="zIn">+</button>
+    <button class="z-btn" id="zOut">−</button>
+  </div>
+</div>
+<div class="controls-card" id="controlsCard"></div>
+<script>
+const SILOS = [
+  { id: 1, h: 17.30, d: 20.6 }, { id: 2, h: 17.30, d: 22.6 },
+  { id: 3, h: 17.30, d: 22.6 }, { id: 4, h: 17.30, d: 22.6 },
+  { id: 5, h: 17.30, d: 22.6 }, { id: 6, h: 17.30, d: 22.6 },
+  { id: 7, h: 21.60, d: 22.6 }, { id: 8, h: 21.60, d: 22.6 },
+  { id: 9, h: 21.60, d: 22.6 }, { id: 10, h: 21.60, d: 22.6 },
+  { id: 11, h: 21.60, d: 22.6 }
+];
+
+const PRODUCTS = {
+  "Vacío":             { dens: 0,     angle: 0,    base: "#475569", hi: "#64748b", lo: "#334155", edge: "#64748b" },
+  "Trigo":             { dens: 0.78,  angle: 27,   base: "#c88a36", hi: "#dfa855", lo: "#9e661e", edge: "#f3c677" },
+  "Trigo Suave":       { dens: 0.75,  angle: 28,   base: "#dfb858", hi: "#f2d279", lo: "#b58e34", edge: "#fae094" },
+  "Maíz Amarillo":     { dens: 0.751, angle: 21.5, base: "#eab308", hi: "#facc15", lo: "#ca8a04", edge: "#fef08a" },
+  "Arroz con Cáscara": { dens: 0.58,  angle: 34,   base: "#c9a66b", hi: "#dec089", lo: "#9e7c44", edge: "#ebd3a5" }
+};
+
+const TEXTURES = {};
+function getGrainPattern(ctx, prodName) {
+  if (prodName === "Vacío") return "#475569";
+  if (TEXTURES[prodName]) return TEXTURES[prodName];
+  const p = PRODUCTS[prodName];
+  const off = document.createElement("canvas");
+  off.width = 64; off.height = 64;
+  const octx = off.getContext("2d");
+  octx.fillStyle = p.base;
+  octx.fillRect(0, 0, 64, 64);
+
+  let seed = prodName.length * 313;
+  function rand() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+  for (let i = 0; i < 420; i++) {
+    const x = rand() * 64, y = rand() * 64;
+    octx.fillStyle = rand() > 0.5 ? p.hi : p.lo;
+    octx.globalAlpha = 0.28;
+    octx.fillRect(x, y, 1.5, 1.5);
+  }
+  octx.globalAlpha = 1.0;
+  const pat = ctx.createPattern(off, "repeat");
+  TEXTURES[prodName] = pat;
+  return pat;
+}
+
+let state = JSON.parse(localStorage.getItem("silos_tce_m_v1")) || {};
+let currentId = 1, yaw = -0.65, pitch = 0.42, zoom = 1.0;
+
+SILOS.forEach(function(s) {
+  if (!state[s.id]) {
+    state[s.id] = { prod: "Vacío", emptyM: s.h, mode: "cono", angle: 21.5, crestDist: 3.5, dens: 0 };
+  }
+});
+
+function save() { localStorage.setItem("silos_tce_m_v1", JSON.stringify(state)); }
+
+function calcSilo(s, st) {
+  const R = s.d / 2, area = Math.PI * R * R, maxVol = area * s.h;
+  const wallH = Math.max(0, Math.min(s.h, s.h - st.emptyM));
+  if (st.prod === "Vacío" || wallH <= 0) {
+    return { wallH: 0, crestH: 0, centerH: 0, rCrest: R, rBottom: 0, vCyl: 0, vNetCone: 0, vTot: 0, maxVol: maxVol, tons: 0, pct: 0 };
+  }
+  const rad = (st.angle * Math.PI) / 180;
+  const tanA = Math.tan(rad);
+  const vCyl = area * wallH;
+  let crestH = wallH, centerH = wallH, rCrest = R, rBottom = 0, vNetCone = 0;
+
+  if (st.mode === "cono") {
+    const hC = R * tanA;
+    centerH = wallH + hC;
+    vNetCone = (1 / 3) * area * hC;
+  } else if (st.mode === "invertido") {
+    const fullH = R * tanA;
+    if (fullH <= wallH) {
+      centerH = wallH - fullH;
+      vNetCone = -(1 / 3) * area * fullH;
+    } else {
+      centerH = 0;
+      rBottom = R * (1 - wallH / fullH);
+      vNetCone = -(1 / 3) * Math.PI * wallH * (R * R + R * rBottom + rBottom * rBottom);
+    }
+  } else if (st.mode === "crater") {
+    const dWall = Math.max(0.5, Math.min(R - 0.5, st.crestDist));
+    rCrest = R - dWall;
+    const hRise = dWall * tanA;
+    crestH = wallH + hRise;
+
+    const vToCrest = area * crestH;
+    const vOuterCut = (1 / 3) * Math.PI * hRise * (R * R + R * rCrest + rCrest * rCrest) - (Math.PI * rCrest * rCrest * hRise);
+    const hDropFull = rCrest * tanA;
+    let vInnerCut = 0;
+    if (hDropFull <= crestH) {
+      centerH = crestH - hDropFull;
+      vInnerCut = (1 / 3) * Math.PI * rCrest * rCrest * hDropFull;
+    } else {
+      centerH = 0;
+      rBottom = rCrest * (1 - crestH / hDropFull);
+      vInnerCut = (1 / 3) * Math.PI * crestH * (rCrest * rCrest + rCrest * rBottom + rBottom * rBottom);
+    }
+    const vTotalM = vToCrest - vOuterCut - vInnerCut;
+    vNetCone = vTotalM - vCyl;
+  }
+
+  const vTot = Math.max(0, vCyl + vNetCone);
+  return {
+    wallH: wallH, crestH: crestH, centerH: centerH, rCrest: rCrest, rBottom: rBottom,
+    vCyl: vCyl, vNetCone: vNetCone, vTot: vTot, maxVol: maxVol, tons: vTot * st.dens, pct: (vTot / maxVol) * 100
+  };
+}
+function drawCutaway3D() {
+  const canvas = document.getElementById("canvas3d");
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const s = SILOS.find(function(x) { return x.id === currentId; });
+  const st = state[currentId], c = calcSilo(s, st), p = PRODUCTS[st.prod];
+  const grainTex = getGrainPattern(ctx, st.prod);
+
+  const scale = 8.2 * zoom;
+  const R = (s.d / 2) * scale;
+  const Hcyl = s.h * scale;
+  const Hroof = (s.d * 0.25) * scale;
+  const cyOffset = H * 0.68;
+
+  function proj(x, y, z) {
+    const x1 = x * Math.cos(yaw) - z * Math.sin(yaw);
+    const z1 = x * Math.sin(yaw) + z * Math.cos(yaw);
+    const y2 = y * Math.cos(pitch) - z1 * Math.sin(pitch);
+    const z2 = y * Math.sin(pitch) + z1 * Math.cos(pitch);
+    return { x: W / 2 + x1, y: cyOffset - y2, z: z2 };
+  }
+
+  function poly(pts, fill, stroke, lw, shade) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (shade) {
+      ctx.fillStyle = shade > 0 ? "rgba(0,0,0," + shade + ")" : "rgba(255,255,255," + (-shade) + ")";
+      ctx.fill();
+    }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke(); }
+  }
+
+  const aStart = Math.PI * 0.25, aEnd = Math.PI * 1.75, steps = 40;
+  const faces = [];
+
+  function addFace(pts, fill, stroke, lw, shade) {
+    let zSum = 0;
+    for (let i = 0; i < pts.length; i++) zSum += pts[i].z;
+    faces.push({ pts: pts, z: zSum / pts.length, fill: fill, stroke: stroke, lw: lw || 0, shade: shade || 0 });
+  }
+
+  for (let i = 0; i < steps; i++) {
+    const t1 = aStart + (aEnd - aStart) * (i / steps);
+    const t2 = aStart + (aEnd - aStart) * ((i + 1) / steps);
+    addFace([proj(0, 0, 0), proj(R * Math.cos(t1), 0, R * Math.sin(t1)), proj(R * Math.cos(t2), 0, R * Math.sin(t2))], "#1e293b", "#334155", 0.8, 0);
+  }
+
+  if (st.prod !== "Vacío" && c.wallH > 0) {
+    const gY = c.wallH * scale;
+    const crY = c.crestH * scale;
+    const ceY = c.centerH * scale;
+    const rCr = c.rCrest * scale;
+    const rBot = c.rBottom * scale;
+    const rIn = R * 0.985;
+
+    for (let i = 0; i < steps; i++) {
+      const t1 = aStart + (aEnd - aStart) * (i / steps);
+      const t2 = aStart + (aEnd - aStart) * ((i + 1) / steps);
+      const light = Math.sin(t1 + yaw + 0.5);
+
+      addFace([
+        proj(rIn * Math.cos(t1), 0, rIn * Math.sin(t1)),
+        proj(rIn * Math.cos(t2), 0, rIn * Math.sin(t2)),
+        proj(rIn * Math.cos(t2), gY, rIn * Math.sin(t2)),
+        proj(rIn * Math.cos(t1), gY, rIn * Math.sin(t1))
+      ], grainTex, null, 0, 0.22 - light * 0.16);
+
+      if (st.mode === "cono") {
+        addFace([
+          proj(0, ceY, 0),
+          proj(rIn * Math.cos(t1), gY, rIn * Math.sin(t1)),
+          proj(rIn * Math.cos(t2), gY, rIn * Math.sin(t2))
+        ], grainTex, null, 0, -0.05 - light * 0.16);
+      } else if (st.mode === "invertido") {
+        addFace([
+          proj(rBot * Math.cos(t1), ceY, rBot * Math.sin(t1)),
+          proj(rIn * Math.cos(t1), gY, rIn * Math.sin(t1)),
+          proj(rIn * Math.cos(t2), gY, rIn * Math.sin(t2)),
+          proj(rBot * Math.cos(t2), ceY, rBot * Math.sin(t2))
+        ], grainTex, null, 0, 0.28 + light * 0.16);
+      } else if (st.mode === "crater") {
+        addFace([
+          proj(rIn * Math.cos(t1), gY, rIn * Math.sin(t1)),
+          proj(rIn * Math.cos(t2), gY, rIn * Math.sin(t2)),
+          proj(rCr * Math.cos(t2), crY, rCr * Math.sin(t2)),
+          proj(rCr * Math.cos(t1), crY, rCr * Math.sin(t1))
+        ], grainTex, null, 0, -0.08 - light * 0.14);
+        addFace([
+          proj(rBot * Math.cos(t1), ceY, rBot * Math.sin(t1)),
+          proj(rCr * Math.cos(t1), crY, rCr * Math.sin(t1)),
+          proj(rCr * Math.cos(t2), crY, rCr * Math.sin(t2)),
+          proj(rBot * Math.cos(t2), ceY, rBot * Math.sin(t2))
+        ], grainTex, null, 0, 0.30 + light * 0.16);
+      }
+    }
+
+    [aStart, aEnd].forEach(function(ang, idx) {
+      const rx = rIn * Math.cos(ang), rz = rIn * Math.sin(ang);
+      const cx = rCr * Math.cos(ang), cz = rCr * Math.sin(ang);
+      const bx = rBot * Math.cos(ang), bz = rBot * Math.sin(ang);
+      const cutShade = idx === 0 ? 0.04 : 0.22;
+      let pts;
+      if (st.mode === "crater") {
+        pts = [proj(0, 0, 0), proj(rx, 0, rz), proj(rx, gY, rz), proj(cx, crY, cz), proj(bx, ceY, bz), proj(0, ceY, 0)];
+      } else {
+        pts = [proj(0, 0, 0), proj(rx, 0, rz), proj(rx, gY, rz), proj(bx, ceY, bz), proj(0, ceY, 0)];
+      }
+      addFace(pts, grainTex, p.edge, 1.3, cutShade);
+    });
+  }
+
+  for (let i = 0; i < steps; i++) {
+    const t1 = aStart + (aEnd - aStart) * (i / steps);
+    const t2 = aStart + (aEnd - aStart) * ((i + 1) / steps);
+    const shade = 0.24 + 0.18 * Math.sin(t1 + yaw);
+    addFace([
+      proj(R * Math.cos(t1), 0, R * Math.sin(t1)),
+      proj(R * Math.cos(t2), 0, R * Math.sin(t2)),
+      proj(R * Math.cos(t2), Hcyl, R * Math.sin(t2)),
+      proj(R * Math.cos(t1), Hcyl, R * Math.sin(t1))
+    ], "rgba(148, 163, 184, " + shade.toFixed(2) + ")", "rgba(203, 213, 225, 0.32)", 0.7, 0);
+    addFace([
+      proj(0, Hcyl + Hroof, 0),
+      proj(R * Math.cos(t1), Hcyl, R * Math.sin(t1)),
+      proj(R * Math.cos(t2), Hcyl, R * Math.sin(t2))
+    ], "rgba(100, 116, 139, 0.38)", "rgba(226, 232, 240, 0.36)", 0.7, 0);
+  }
+
+  faces.sort(function(a, b) { return a.z - b.z; });
+  faces.forEach(function(f) { poly(f.pts, f.fill, f.stroke, f.lw, f.shade); });
+}
+function render() {
+  const selSilo = document.getElementById("siloSelect");
+  if (selSilo.options.length === 0) {
+    SILOS.forEach(function(s) {
+      const opt = document.createElement("option");
+      opt.value = s.id;
+      opt.textContent = "Silo #" + s.id + " (" + s.h + "m × Ø" + s.d + "m)";
+      selSilo.appendChild(opt);
+    });
+    selSilo.onchange = function() { currentId = parseInt(selSilo.value); render(); };
+  }
+  selSilo.value = currentId;
+
+  let totTons = 0, totVol = 0, maxAllVol = 0;
+  SILOS.forEach(function(item) {
+    const res = calcSilo(item, state[item.id]);
+    totTons += res.tons; totVol += res.vTot; maxAllVol += res.maxVol;
+  });
+  document.getElementById("globalBar").innerHTML =
+    "<span>Planta Total: <strong>" + totTons.toFixed(2) + " t</strong></span>" +
+    "<span>Ocupación: <strong>" + ((totVol / maxAllVol) * 100).toFixed(1) + "%</strong></span>";
+
+  const s = SILOS.find(function(x) { return x.id === currentId; });
+  const st = state[currentId], c = calcSilo(s, st), isEmpty = st.prod === "Vacío";
+
+  document.getElementById("hudDims").innerHTML =
+    "Silo: <b>" + s.h + "m × Ø" + s.d + "m</b><br>Pared Grano: <b>" + c.wallH.toFixed(2) + "m</b>";
+  document.getElementById("hudTons").textContent = c.tons.toFixed(3) + " t";
+  document.getElementById("hudVol").textContent = c.vTot.toFixed(2) + " / " + c.maxVol.toFixed(0) + " m³ (" + c.pct.toFixed(1) + "%)";
+  drawCutaway3D();
+
+  const opts = Object.keys(PRODUCTS).map(function(p) {
+    return '<option value="' + p + '"' + (st.prod === p ? " selected" : "") + '>' + p + '</option>';
+  }).join("");
+
+  const dis = isEmpty ? "disabled" : "";
+  const disCrater = (isEmpty || st.mode !== "crater") ? "disabled" : "";
+  const maxCrest = (s.d / 2 - 0.5).toFixed(1);
+
+  document.getElementById("controlsCard").innerHTML =
+    '<div class="row-2"><div class="field"><label>Grano Almacenado</label><select id="inProd">' + opts + '</select></div>' +
+    '<div class="field"><label>Densidad (t/m³)</label><input type="number" id="inDens" step="0.001" value="' + st.dens + '" ' + dis + '></div></div>' +
+    '<div class="field"><label><span>Medición Borde a Pared Grano (Vacío)</span><span>' + st.emptyM.toFixed(2) + ' m</span></label>' +
+    '<input type="range" id="inRange" min="0" max="' + s.h + '" step="0.01" value="' + st.emptyM + '" ' + dis + '></div>' +
+    '<div class="mode-tabs">' +
+    '<button class="mode-btn ' + (st.mode === "cono" ? "active" : "") + '" data-m="cono">▲ Cono (+)</button>' +
+    '<button class="mode-btn ' + (st.mode === "invertido" ? "active" : "") + '" data-m="invertido">▼ Cono Inv. (-)</button>' +
+    '<button class="mode-btn ' + (st.mode === "crater" ? "active" : "") + '" data-m="crater">Ⓜ Cráter "M"</button></div>' +
+    '<div class="row-3"><div class="field"><label>Vacío Pared (m)</label>' +
+    '<input type="number" id="inEmpty" step="0.01" min="0" max="' + s.h + '" value="' + st.emptyM.toFixed(2) + '" ' + dis + '></div>' +
+    '<div class="field"><label>Áng. Reposo (°)</label>' +
+    '<input type="number" id="inAngle" step="0.1" min="5" max="50" value="' + st.angle + '" ' + dis + '></div>' +
+    '<div class="field"><label>Pared→Cresta (m)</label>' +
+    '<input type="number" id="inCrest" step="0.1" min="0.5" max="' + maxCrest + '" value="' + st.crestDist + '" ' + disCrater + '></div></div>' +
+    '<div class="breakdown"><span>Cilindro: <b>' + c.vCyl.toFixed(2) + ' m³</b></span>' +
+    '<span>Cono/M: <b>' + (c.vNetCone >= 0 ? "+" : "") + c.vNetCone.toFixed(2) + ' m³</b></span>' +
+    '<span>Total: <b>' + c.vTot.toFixed(2) + ' m³</b></span></div>';
+
+  document.getElementById("inProd").onchange = function(e) {
+    st.prod = e.target.value; st.dens = PRODUCTS[st.prod].dens;
+    if (st.prod !== "Vacío") {
+      st.angle = PRODUCTS[st.prod].angle;
+      if (st.emptyM >= s.h) st.emptyM = parseFloat((s.h / 2).toFixed(2));
+    } else { st.emptyM = s.h; }
+    save(); render();
+  };
+  document.getElementById("inDens").onchange = function(e) { st.dens = parseFloat(e.target.value) || 0; save(); render(); };
+  document.getElementById("inRange").oninput = function(e) { st.emptyM = parseFloat(e.target.value); save(); render(); };
+  document.getElementById("inEmpty").onchange = function(e) { st.emptyM = Math.max(0, Math.min(s.h, parseFloat(e.target.value) || 0)); save(); render(); };
+  document.getElementById("inAngle").onchange = function(e) { st.angle = Math.max(1, Math.min(60, parseFloat(e.target.value) || 21.5)); save(); render(); };
+  document.getElementById("inCrest").onchange = function(e) { st.crestDist = Math.max(0.5, Math.min(s.d / 2 - 0.5, parseFloat(e.target.value) || 3.5)); save(); render(); };
+  document.querySelectorAll(".mode-btn").forEach(function(btn) {
+    btn.onclick = function() { st.mode = btn.getAttribute("data-m"); save(); render(); };
+  });
+}
+
+let dragging = false, lastX = 0, lastY = 0, pinchDist = 0;
+const stage = document.getElementById("stage3d");
+stage.addEventListener("pointerdown", function(e) { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+window.addEventListener("pointermove", function(e) {
+  if (!dragging) return;
+  yaw += (e.clientX - lastX) * 0.015;
+  pitch = Math.max(-1.4, Math.min(1.4, pitch + (e.clientY - lastY) * 0.012));
+  lastX = e.clientX; lastY = e.clientY; drawCutaway3D();
+});
+window.addEventListener("pointerup", function() { dragging = false; });
+stage.addEventListener("wheel", function(e) {
+  e.preventDefault(); zoom = Math.max(0.6, Math.min(2.2, zoom - e.deltaY * 0.001)); drawCutaway3D();
+}, { passive: false });
+stage.addEventListener("touchmove", function(e) {
+  if (e.touches.length === 2) {
+    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    if (pinchDist > 0) { zoom = Math.max(0.6, Math.min(2.2, zoom * (d / pinchDist))); drawCutaway3D(); }
+    pinchDist = d;
+  }
+});
+stage.addEventListener("touchend", function() { pinchDist = 0; });
+document.getElementById("zIn").onclick = function() { zoom = Math.min(2.2, zoom + 0.15); drawCutaway3D(); };
+document.getElementById("zOut").onclick = function() { zoom = Math.max(0.6, zoom - 0.15); drawCutaway3D(); };
+document.getElementById("btnReset").onclick = function() {
+  const s = SILOS.find(function(x) { return x.id === currentId; });
+  if (confirm("¿Vaciar Silo #" + currentId + "?")) {
+    state[currentId] = { prod: "Vacío", emptyM: s.h, mode: "cono", angle: 21.5, crestDist: 3.5, dens: 0 };
+    save(); render();
+  }
+};
+
+document.getElementById("btnPDF").onclick = function() {
+  const now = new Date();
+  const fecha = now.toLocaleDateString("es-MX") + " " + now.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
+  const prodTotals = { "Trigo": 0, "Trigo Suave": 0, "Maíz Amarillo": 0, "Arroz con Cáscara": 0 };
+  let grandTons = 0, grandVol = 0, rowsHTML = "";
+
+  SILOS.forEach(function(s) {
+    const st = state[s.id], c = calcSilo(s, st);
+    const forma = st.prod === "Vacío" ? "-" : (st.mode === "cono" ? "Cono (+)" : (st.mode === "invertido" ? "Cono Inv. (-)" : "Cráter M"));
+    if (st.prod !== "Vacío") {
+      prodTotals[st.prod] += c.tons;
+      grandTons += c.tons; grandVol += c.vTot;
+    }
+    rowsHTML += "<tr>" +
+      "<td><b>Silo #" + s.id + "</b></td>" +
+      "<td>" + st.prod + "</td>" +
+      "<td>" + (st.prod === "Vacío" ? "-" : st.emptyM.toFixed(2) + " m") + "</td>" +
+      "<td>" + forma + "</td>" +
+      "<td>" + (st.prod === "Vacío" ? "-" : st.dens.toFixed(3)) + "</td>" +
+      "<td>" + c.vTot.toFixed(2) + "</td>" +
+      "<td><b>" + c.tons.toFixed(3) + "</b></td></tr>";
+  });
+
+  let summaryHTML = "";
+  Object.keys(prodTotals).forEach(function(k) {
+    if (prodTotals[k] > 0) {
+      summaryHTML += "<div class='sum-box'><span>" + k + "</span><strong>" + prodTotals[k].toFixed(3) + " t</strong></div>";
+    }
+  });
+
+  const htmlPDF = [
+    "<!DOCTYPE html><html><head><meta charset='UTF-8'><title>Reporte Inventario TCE</title><style>",
+    "body{font-family:Arial,sans-serif;color:#1e293b;padding:20px;max-width:800px;margin:auto}",
+    ".hdr{border-bottom:2px solid #0f172a;padding-bottom:10px;margin-bottom:15px;display:flex;justify-content:space-between}",
+    ".hdr h1{margin:0;font-size:18px;color:#0f172a} .hdr small{color:#475569;font-size:12px}",
+    ".sums{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:15px}",
+    ".sum-box{border:1px solid #cbd5e1;border-radius:6px;padding:8px 12px;background:#f8fafc;min-width:130px}",
+    ".sum-box span{display:block;font-size:11px;color:#64748b;text-transform:uppercase}",
+    ".sum-box strong{font-size:15px;color:#0f172a}",
+    "table{width:100%;border-collapse:collapse;font-size:12px}",
+    "th,td{border:1px solid #cbd5e1;padding:7px 8px;text-align:center}",
+    "th{background:#0f172a;color:#fff} tr:nth-child(even){background:#f8fafc}",
+    ".tot-row{background:#e2e8f0 !important;font-size:13px}",
+    "</style></head><body>",
+    "<div class='hdr'><div><small>TERMINALES DE CARGAS ESPECIALIZADAS</small><h1>Reporte de Inventario de Silos</h1></div>",
+    "<div style='text-align:right'><small>Fecha y Hora:<br><b>" + fecha + "</b></small></div></div>",
+    "<div class='sums'>" + summaryHTML + "<div class='sum-box' style='border-color:#059669;background:#ecfdf5'><span>Total Planta</span><strong style='color:#059669'>" + grandTons.toFixed(3) + " t</strong></div></div>",
+    "<table><thead><tr><th>Silo</th><th>Producto</th><th>Vacío Pared</th><th>Superficie</th><th>Densidad</th><th>Volumen (m³)</th><th>Toneladas (t)</th></tr></thead>",
+    "<tbody>" + rowsHTML + "<tr class='tot-row'><td colspan='5'><b>TOTAL GENERAL</b></td><td><b>" + grandVol.toFixed(2) + " m³</b></td><td><b>" + grandTons.toFixed(3) + " t</b></td></tr></tbody></table>",
+    "</body></html>"
+  ].join("");
+
+  const win = window.open("", "_blank");
+  win.document.write(htmlPDF);
+  win.document.close();
+  setTimeout(function() { win.print(); }, 300);
+};
+
+render();
+</script>
+</body>
+</html>
