@@ -82,7 +82,7 @@
   .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; background: var(--bg); padding: 4px; border-radius: 10px; margin-bottom: 8px; }
   .mode-btn { padding: 8px 2px; border: none; border-radius: 7px; font-size: 0.72rem; font-weight: 700; cursor: pointer; background: transparent; color: var(--muted); }
   .mode-btn.active { background: var(--accent); color: #0f172a; }
-  .breakdown { display: flex; justify-content: space-between; font-size: 0.70rem; background: var(--bg); padding: 7px 8px; border-radius: 8px; color: var(--muted); }
+  .breakdown { display: flex; justify-content: space-between; font-size: 0.69rem; background: var(--bg); padding: 7px 8px; border-radius: 8px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -122,7 +122,6 @@ const SILOS = [
   { id: 11, h: 21.60, d: 22.6 }
 ];
 
-// a0 = Seco/Fluido, a1 = Estándar, a2 = Húmedo/Compacto
 const PRODUCTS = {
   "Vacío":             { dens: 0,     a0: 0,    a1: 0,    a2: 0,  base: "#475569", hi: "#64748b", lo: "#334155", edge: "#64748b" },
   "Trigo":             { dens: 0.78,  a0: 24,   a1: 27,   a2: 31, base: "#c88a36", hi: "#dfa855", lo: "#9e661e", edge: "#f3c677" },
@@ -164,27 +163,43 @@ function getGrainPattern(ctx, prodName) {
   return pat;
 }
 
-let state = JSON.parse(localStorage.getItem("silos_tce_v3")) || {};
+let state = JSON.parse(localStorage.getItem("silos_tce_laser_v1")) || {};
 let currentId = 1, yaw = -0.65, pitch = 0.42, zoom = 1.0;
 
 SILOS.forEach(function(s) {
   if (!state[s.id]) {
-    state[s.id] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, crestDist: 3.5, dens: 0 };
+    state[s.id] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, laserDist: 4.5, dens: 0 };
   }
 });
 
-function save() { localStorage.setItem("silos_tce_v3", JSON.stringify(state)); }
+function save() { localStorage.setItem("silos_tce_laser_v1", JSON.stringify(state)); }
+
+// Convierte la lectura inclinada del láser (L) desde el borde del silo hasta la cresta en distancia horizontal real (d)
+function solveHorizontalDist(L, hEmpty, tanA, maxR) {
+  const A = 1 + tanA * tanA;
+  const B = -2 * hEmpty * tanA;
+  const C = hEmpty * hEmpty - L * L;
+  const disc = B * B - 4 * A * C;
+  let d = 3.5;
+  if (disc >= 0) {
+    d = (-B + Math.sqrt(disc)) / (2 * A);
+  } else {
+    // Si L es menor a la distancia mínima perpendicular al talud
+    d = (hEmpty * tanA) / A;
+  }
+  return Math.max(0.5, Math.min(maxR - 0.5, d));
+}
 
 function calcSilo(s, st) {
   const R = s.d / 2, area = Math.PI * R * R, maxVol = area * s.h;
   const wallH = Math.max(0, Math.min(s.h, s.h - st.emptyM));
   if (st.prod === "Vacío" || wallH <= 0) {
-    return { wallH: 0, crestH: 0, centerH: 0, coneH: 0, rCrest: R, rBottom: 0, vCyl: 0, vNetCone: 0, vTot: 0, maxVol: maxVol, tons: 0, pct: 0 };
+    return { wallH: 0, crestH: 0, centerH: 0, coneH: 0, dHoriz: 0, rCrest: R, rBottom: 0, vCyl: 0, vNetCone: 0, vTot: 0, maxVol: maxVol, tons: 0, pct: 0 };
   }
   const rad = (st.angle * Math.PI) / 180;
   const tanA = Math.tan(rad);
   const vCyl = area * wallH;
-  let crestH = wallH, centerH = wallH, coneH = 0, rCrest = R, rBottom = 0, vNetCone = 0;
+  let crestH = wallH, centerH = wallH, coneH = 0, dHoriz = 0, rCrest = R, rBottom = 0, vNetCone = 0;
 
   if (st.mode === "cono") {
     coneH = R * tanA;
@@ -203,9 +218,9 @@ function calcSilo(s, st) {
       vNetCone = -(1 / 3) * Math.PI * wallH * (R * R + R * rBottom + rBottom * rBottom);
     }
   } else if (st.mode === "crater") {
-    const dWall = Math.max(0.5, Math.min(R - 0.5, st.crestDist));
-    rCrest = R - dWall;
-    const hRise = dWall * tanA;
+    dHoriz = solveHorizontalDist(st.laserDist, st.emptyM, tanA, R);
+    rCrest = R - dHoriz;
+    const hRise = dHoriz * tanA;
     crestH = wallH + hRise;
 
     const vToCrest = area * crestH;
@@ -228,7 +243,7 @@ function calcSilo(s, st) {
 
   const vTot = Math.max(0, vCyl + vNetCone);
   return {
-    wallH: wallH, crestH: crestH, centerH: centerH, coneH: coneH, rCrest: rCrest, rBottom: rBottom,
+    wallH: wallH, crestH: crestH, centerH: centerH, coneH: coneH, dHoriz: dHoriz, rCrest: rCrest, rBottom: rBottom,
     vCyl: vCyl, vNetCone: vNetCone, vTot: vTot, maxVol: maxVol, tons: vTot * st.dens, pct: (vTot / maxVol) * 100
   };
 }
@@ -393,8 +408,11 @@ function render() {
   const s = SILOS.find(function(x) { return x.id === currentId; });
   const st = state[currentId], c = calcSilo(s, st), isEmpty = st.prod === "Vacío";
 
-  document.getElementById("hudDims").innerHTML =
-    "Silo: <b>" + s.h + "m × Ø" + s.d + "m</b><br>Pared Grano: <b>" + c.wallH.toFixed(2) + "m</b>";
+  let hudExtra = "Pared Grano: <b>" + c.wallH.toFixed(2) + "m</b>";
+  if (!isEmpty && st.mode === "crater") {
+    hudExtra += "<br>Dist. Horiz. Cresta: <b>" + c.dHoriz.toFixed(2) + "m</b>";
+  }
+  document.getElementById("hudDims").innerHTML = "Silo: <b>" + s.h + "m × Ø" + s.d + "m</b><br>" + hudExtra;
   document.getElementById("hudTons").textContent = c.tons.toFixed(3) + " t";
   document.getElementById("hudVol").textContent = c.vTot.toFixed(2) + " / " + c.maxVol.toFixed(0) + " m³ (" + c.pct.toFixed(1) + "%)";
   drawCutaway3D();
@@ -411,7 +429,6 @@ function render() {
 
   const dis = isEmpty ? "disabled" : "";
   const disCrater = (isEmpty || st.mode !== "crater") ? "disabled" : "";
-  const maxCrest = (s.d / 2 - 0.5).toFixed(1);
 
   document.getElementById("controlsCard").innerHTML =
     '<div class="row-2"><div class="field"><label>Grano Almacenado</label><select id="inProd">' + opts + '</select></div>' +
@@ -426,8 +443,8 @@ function render() {
     '<input type="number" id="inDens" step="0.001" value="' + st.dens + '" ' + dis + '></div></div>' +
     '<div class="row-2"><div class="field"><label>Ángulo Reposo (°)</label>' +
     '<input type="number" id="inAngle" step="0.1" min="5" max="50" value="' + st.angle + '" ' + dis + '></div>' +
-    '<div class="field"><label>Pared → Cresta "M" (m)</label>' +
-    '<input type="number" id="inCrest" step="0.1" min="0.5" max="' + maxCrest + '" value="' + st.crestDist + '" ' + disCrater + '></div></div>' +
+    '<div class="field"><label>Láser Inclinado→Cresta (m)</label>' +
+    '<input type="number" id="inLaser" step="0.05" min="0.5" max="25" value="' + st.laserDist.toFixed(2) + '" ' + disCrater + '></div></div>' +
     '<div class="breakdown"><span>Cil: <b>' + c.vCyl.toFixed(1) + ' m³</b></span>' +
     '<span>Alt. Cono: <b>' + c.coneH.toFixed(2) + ' m</b></span>' +
     '<span>Cono/M: <b>' + (c.vNetCone >= 0 ? "+" : "") + c.vNetCone.toFixed(1) + ' m³</b></span>' +
@@ -449,7 +466,7 @@ function render() {
   document.getElementById("inDens").onchange = function(e) { st.dens = parseFloat(e.target.value) || 0; save(); render(); };
   document.getElementById("inEmpty").onchange = function(e) { st.emptyM = Math.max(0, Math.min(s.h, parseFloat(e.target.value) || 0)); save(); render(); };
   document.getElementById("inAngle").onchange = function(e) { st.angle = Math.max(1, Math.min(60, parseFloat(e.target.value) || 21.5)); save(); render(); };
-  document.getElementById("inCrest").onchange = function(e) { st.crestDist = Math.max(0.5, Math.min(s.d / 2 - 0.5, parseFloat(e.target.value) || 3.5)); save(); render(); };
+  document.getElementById("inLaser").onchange = function(e) { st.laserDist = Math.max(0.5, Math.min(30, parseFloat(e.target.value) || 4.5)); save(); render(); };
   document.querySelectorAll(".mode-btn").forEach(function(btn) {
     btn.onclick = function() { st.mode = btn.getAttribute("data-m"); save(); render(); };
   });
@@ -481,7 +498,7 @@ document.getElementById("zOut").onclick = function() { zoom = Math.max(0.6, zoom
 document.getElementById("btnReset").onclick = function() {
   const s = SILOS.find(function(x) { return x.id === currentId; });
   if (confirm("¿Vaciar Silo #" + currentId + "?")) {
-    state[currentId] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, crestDist: 3.5, dens: 0 };
+    state[currentId] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, laserDist: 4.5, dens: 0 };
     save(); render();
   }
 };
@@ -494,7 +511,7 @@ document.getElementById("btnPDF").onclick = function() {
 
   SILOS.forEach(function(s) {
     const st = state[s.id], c = calcSilo(s, st);
-    const forma = st.prod === "Vacío" ? "-" : (st.mode === "cono" ? "Cono (+)" : (st.mode === "invertido" ? "Cono Inv. (-)" : "Cráter M"));
+    const forma = st.prod === "Vacío" ? "-" : (st.mode === "cono" ? "Cono (+)" : (st.mode === "invertido" ? "Cono Inv. (-)" : "Cráter M (d=" + c.dHoriz.toFixed(2) + "m)"));
     const altCono = st.prod === "Vacío" ? "-" : c.coneH.toFixed(2) + " m";
     if (st.prod !== "Vacío") {
       prodTotals[st.prod] += c.tons;
