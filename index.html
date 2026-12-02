@@ -77,10 +77,9 @@
   .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 8px; }
   .field label { display: flex; justify-content: space-between; font-size: 0.71rem; color: var(--muted); margin-bottom: 3px; font-weight: 600; }
   select, input[type="number"] {
-    width: 100%; padding: 8px 9px; border-radius: 8px; border: 1px solid var(--border);
+    width: 100%; padding: 9px 9px; border-radius: 8px; border: 1px solid var(--border);
     background: var(--card); color: #fff; font-size: 0.88rem; font-weight: 600;
   }
-  input[type="range"] { width: 100%; accent-color: var(--accent); margin: 2px 0 8px 0; }
   .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; background: var(--bg); padding: 4px; border-radius: 10px; margin-bottom: 8px; }
   .mode-btn { padding: 8px 2px; border: none; border-radius: 7px; font-size: 0.72rem; font-weight: 700; cursor: pointer; background: transparent; color: var(--muted); }
   .mode-btn.active { background: var(--accent); color: #0f172a; }
@@ -124,12 +123,13 @@ const SILOS = [
   { id: 11, h: 21.60, d: 22.6 }
 ];
 
+// Ángulos por condición operativa: [Seco/Fluido, Estándar, Húmedo/Compactado]
 const PRODUCTS = {
-  "Vacío":             { dens: 0,     angle: 0,    base: "#475569", hi: "#64748b", lo: "#334155", edge: "#64748b" },
-  "Trigo":             { dens: 0.78,  angle: 27,   base: "#c88a36", hi: "#dfa855", lo: "#9e661e", edge: "#f3c677" },
-  "Trigo Suave":       { dens: 0.75,  angle: 28,   base: "#dfb858", hi: "#f2d279", lo: "#b58e34", edge: "#fae094" },
-  "Maíz Amarillo":     { dens: 0.751, angle: 21.5, base: "#eab308", hi: "#facc15", lo: "#ca8a04", edge: "#fef08a" },
-  "Arroz con Cáscara": { dens: 0.58,  angle: 34,   base: "#c9a66b", hi: "#dec089", lo: "#9e7c44", edge: "#ebd3a5" }
+  "Vacío":             { dens: 0,     angles:,       base: "#475569", hi: "#64748b", lo: "#334155", edge: "#64748b" },
+  "Trigo":             { dens: 0.78,  angles:,    base: "#c88a36", hi: "#dfa855", lo: "#9e661e", edge: "#f3c677" },
+  "Trigo Suave":       { dens: 0.75,  angles:,    base: "#dfb858", hi: "#f2d279", lo: "#b58e34", edge: "#fae094" },
+  "Maíz Amarillo":     { dens: 0.751, angles: [19.5, 21.5, 26],base: "#eab308", hi: "#facc15", lo: "#ca8a04", edge: "#fef08a" },
+  "Arroz con Cáscara": { dens: 0.58,  angles:,    base: "#c9a66b", hi: "#dec089", lo: "#9e7c44", edge: "#ebd3a5" }
 };
 
 const TEXTURES = {};
@@ -157,16 +157,16 @@ function getGrainPattern(ctx, prodName) {
   return pat;
 }
 
-let state = JSON.parse(localStorage.getItem("silos_tce_m_v1")) || {};
+let state = JSON.parse(localStorage.getItem("silos_tce_m_v2")) || {};
 let currentId = 1, yaw = -0.65, pitch = 0.42, zoom = 1.0;
 
 SILOS.forEach(function(s) {
   if (!state[s.id]) {
-    state[s.id] = { prod: "Vacío", emptyM: s.h, mode: "cono", angle: 21.5, crestDist: 3.5, dens: 0 };
+    state[s.id] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, crestDist: 3.5, dens: 0 };
   }
 });
 
-function save() { localStorage.setItem("silos_tce_m_v1", JSON.stringify(state)); }
+function save() { localStorage.setItem("silos_tce_m_v2", JSON.stringify(state)); }
 
 function calcSilo(s, st) {
   const R = s.d / 2, area = Math.PI * R * R, maxVol = area * s.h;
@@ -392,24 +392,30 @@ function render() {
     return '<option value="' + p + '"' + (st.prod === p ? " selected" : "") + '>' + p + '</option>';
   }).join("");
 
+  const condNames = ["Seco / Fluido", "Estándar (Normal)", "Húmedo / Compacto"];
+  const condOpts = condNames.map(function(cn, idx) {
+    const angVal = isEmpty ? 0 : PRODUCTS[st.prod].angles[idx];
+    return '<option value="' + idx + '"' + (st.cond === idx ? " selected" : "") + '>' + cn + (isEmpty ? "" : " (" + angVal + "°)") + '</option>';
+  }).join("");
+
   const dis = isEmpty ? "disabled" : "";
   const disCrater = (isEmpty || st.mode !== "crater") ? "disabled" : "";
   const maxCrest = (s.d / 2 - 0.5).toFixed(1);
 
   document.getElementById("controlsCard").innerHTML =
     '<div class="row-2"><div class="field"><label>Grano Almacenado</label><select id="inProd">' + opts + '</select></div>' +
-    '<div class="field"><label>Densidad (t/m³)</label><input type="number" id="inDens" step="0.001" value="' + st.dens + '" ' + dis + '></div></div>' +
-    '<div class="field"><label><span>Medición Borde a Pared Grano (Vacío)</span><span>' + st.emptyM.toFixed(2) + ' m</span></label>' +
-    '<input type="range" id="inRange" min="0" max="' + s.h + '" step="0.01" value="' + st.emptyM + '" ' + dis + '></div>' +
+    '<div class="field"><label>Condición del Grano</label><select id="inCond" ' + dis + '>' + condOpts + '</select></div></div>' +
     '<div class="mode-tabs">' +
     '<button class="mode-btn ' + (st.mode === "cono" ? "active" : "") + '" data-m="cono">▲ Cono (+)</button>' +
     '<button class="mode-btn ' + (st.mode === "invertido" ? "active" : "") + '" data-m="invertido">▼ Cono Inv. (-)</button>' +
     '<button class="mode-btn ' + (st.mode === "crater" ? "active" : "") + '" data-m="crater">Ⓜ Cráter "M"</button></div>' +
-    '<div class="row-3"><div class="field"><label>Vacío Pared (m)</label>' +
+    '<div class="row-2"><div class="field"><label>Vacío Borde a Pared (m)</label>' +
     '<input type="number" id="inEmpty" step="0.01" min="0" max="' + s.h + '" value="' + st.emptyM.toFixed(2) + '" ' + dis + '></div>' +
-    '<div class="field"><label>Áng. Reposo (°)</label>' +
+    '<div class="field"><label>Densidad (t/m³)</label>' +
+    '<input type="number" id="inDens" step="0.001" value="' + st.dens + '" ' + dis + '></div></div>' +
+    '<div class="row-2"><div class="field"><label>Ángulo Reposo (°)</label>' +
     '<input type="number" id="inAngle" step="0.1" min="5" max="50" value="' + st.angle + '" ' + dis + '></div>' +
-    '<div class="field"><label>Pared→Cresta (m)</label>' +
+    '<div class="field"><label>Pared → Cresta "M" (m)</label>' +
     '<input type="number" id="inCrest" step="0.1" min="0.5" max="' + maxCrest + '" value="' + st.crestDist + '" ' + disCrater + '></div></div>' +
     '<div class="breakdown"><span>Cilindro: <b>' + c.vCyl.toFixed(2) + ' m³</b></span>' +
     '<span>Cono/M: <b>' + (c.vNetCone >= 0 ? "+" : "") + c.vNetCone.toFixed(2) + ' m³</b></span>' +
@@ -418,13 +424,17 @@ function render() {
   document.getElementById("inProd").onchange = function(e) {
     st.prod = e.target.value; st.dens = PRODUCTS[st.prod].dens;
     if (st.prod !== "Vacío") {
-      st.angle = PRODUCTS[st.prod].angle;
+      st.angle = PRODUCTS[st.prod].angles[st.cond];
       if (st.emptyM >= s.h) st.emptyM = parseFloat((s.h / 2).toFixed(2));
     } else { st.emptyM = s.h; }
     save(); render();
   };
+  document.getElementById("inCond").onchange = function(e) {
+    st.cond = parseInt(e.target.value);
+    if (st.prod !== "Vacío") st.angle = PRODUCTS[st.prod].angles[st.cond];
+    save(); render();
+  };
   document.getElementById("inDens").onchange = function(e) { st.dens = parseFloat(e.target.value) || 0; save(); render(); };
-  document.getElementById("inRange").oninput = function(e) { st.emptyM = parseFloat(e.target.value); save(); render(); };
   document.getElementById("inEmpty").onchange = function(e) { st.emptyM = Math.max(0, Math.min(s.h, parseFloat(e.target.value) || 0)); save(); render(); };
   document.getElementById("inAngle").onchange = function(e) { st.angle = Math.max(1, Math.min(60, parseFloat(e.target.value) || 21.5)); save(); render(); };
   document.getElementById("inCrest").onchange = function(e) { st.crestDist = Math.max(0.5, Math.min(s.d / 2 - 0.5, parseFloat(e.target.value) || 3.5)); save(); render(); };
@@ -459,7 +469,7 @@ document.getElementById("zOut").onclick = function() { zoom = Math.max(0.6, zoom
 document.getElementById("btnReset").onclick = function() {
   const s = SILOS.find(function(x) { return x.id === currentId; });
   if (confirm("¿Vaciar Silo #" + currentId + "?")) {
-    state[currentId] = { prod: "Vacío", emptyM: s.h, mode: "cono", angle: 21.5, crestDist: 3.5, dens: 0 };
+    state[currentId] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, crestDist: 3.5, dens: 0 };
     save(); render();
   }
 };
