@@ -55,7 +55,7 @@
   .hud-badge {
     background: rgba(15, 23, 42, 0.85); padding: 5px 9px;
     border-radius: 8px; border: 1px solid var(--border);
-    font-size: 0.72rem; color: var(--muted); line-height: 1.35;
+    font-size: 0.71rem; color: var(--muted); line-height: 1.38;
   }
   .hud-tons {
     text-align: right; background: rgba(15, 23, 42, 0.88);
@@ -163,7 +163,7 @@ function getGrainPattern(ctx, prodName) {
   return pat;
 }
 
-let state = JSON.parse(localStorage.getItem("silos_tce_laser_v1")) || {};
+let state = JSON.parse(localStorage.getItem("silos_tce_laser_v2")) || {};
 let currentId = 1, yaw = -0.65, pitch = 0.42, zoom = 1.0;
 
 SILOS.forEach(function(s) {
@@ -172,9 +172,8 @@ SILOS.forEach(function(s) {
   }
 });
 
-function save() { localStorage.setItem("silos_tce_laser_v1", JSON.stringify(state)); }
+function save() { localStorage.setItem("silos_tce_laser_v2", JSON.stringify(state)); }
 
-// Convierte la lectura inclinada del láser (L) desde el borde del silo hasta la cresta en distancia horizontal real (d)
 function solveHorizontalDist(L, hEmpty, tanA, maxR) {
   const A = 1 + tanA * tanA;
   const B = -2 * hEmpty * tanA;
@@ -184,7 +183,6 @@ function solveHorizontalDist(L, hEmpty, tanA, maxR) {
   if (disc >= 0) {
     d = (-B + Math.sqrt(disc)) / (2 * A);
   } else {
-    // Si L es menor a la distancia mínima perpendicular al talud
     d = (hEmpty * tanA) / A;
   }
   return Math.max(0.5, Math.min(maxR - 0.5, d));
@@ -194,12 +192,12 @@ function calcSilo(s, st) {
   const R = s.d / 2, area = Math.PI * R * R, maxVol = area * s.h;
   const wallH = Math.max(0, Math.min(s.h, s.h - st.emptyM));
   if (st.prod === "Vacío" || wallH <= 0) {
-    return { wallH: 0, crestH: 0, centerH: 0, coneH: 0, dHoriz: 0, rCrest: R, rBottom: 0, vCyl: 0, vNetCone: 0, vTot: 0, maxVol: maxVol, tons: 0, pct: 0 };
+    return { wallH: 0, crestH: 0, centerH: 0, coneH: 0, dHoriz: 0, laserTiltDeg: 0, rCrest: R, rBottom: 0, vCyl: 0, vNetCone: 0, vTot: 0, maxVol: maxVol, tons: 0, pct: 0 };
   }
   const rad = (st.angle * Math.PI) / 180;
   const tanA = Math.tan(rad);
   const vCyl = area * wallH;
-  let crestH = wallH, centerH = wallH, coneH = 0, dHoriz = 0, rCrest = R, rBottom = 0, vNetCone = 0;
+  let crestH = wallH, centerH = wallH, coneH = 0, dHoriz = 0, laserTiltDeg = 0, rCrest = R, rBottom = 0, vNetCone = 0;
 
   if (st.mode === "cono") {
     coneH = R * tanA;
@@ -223,6 +221,10 @@ function calcSilo(s, st) {
     const hRise = dHoriz * tanA;
     crestH = wallH + hRise;
 
+    // Ángulo vertical del rayo láser respecto a la horizontal (- hacia abajo, + hacia arriba)
+    const verticalDiff = hRise - st.emptyM;
+    laserTiltDeg = Math.atan2(verticalDiff, dHoriz) * (180 / Math.PI);
+
     const vToCrest = area * crestH;
     const vOuterCut = (1 / 3) * Math.PI * hRise * (R * R + R * rCrest + rCrest * rCrest) - (Math.PI * rCrest * rCrest * hRise);
     const hDropFull = rCrest * tanA;
@@ -243,8 +245,8 @@ function calcSilo(s, st) {
 
   const vTot = Math.max(0, vCyl + vNetCone);
   return {
-    wallH: wallH, crestH: crestH, centerH: centerH, coneH: coneH, dHoriz: dHoriz, rCrest: rCrest, rBottom: rBottom,
-    vCyl: vCyl, vNetCone: vNetCone, vTot: vTot, maxVol: maxVol, tons: vTot * st.dens, pct: (vTot / maxVol) * 100
+    wallH: wallH, crestH: crestH, centerH: centerH, coneH: coneH, dHoriz: dHoriz, laserTiltDeg: laserTiltDeg,
+    rCrest: rCrest, rBottom: rBottom, vCyl: vCyl, vNetCone: vNetCone, vTot: vTot, maxVol: maxVol, tons: vTot * st.dens, pct: (vTot / maxVol) * 100
   };
 }
 function drawCutaway3D() {
@@ -410,7 +412,8 @@ function render() {
 
   let hudExtra = "Pared Grano: <b>" + c.wallH.toFixed(2) + "m</b>";
   if (!isEmpty && st.mode === "crater") {
-    hudExtra += "<br>Dist. Horiz. Cresta: <b>" + c.dHoriz.toFixed(2) + "m</b>";
+    const sign = c.laserTiltDeg >= 0 ? "+" : "";
+    hudExtra += "<br>Horiz: <b>" + c.dHoriz.toFixed(2) + "m</b> | Áng. Láser: <b style='color:#38bdf8'>" + sign + c.laserTiltDeg.toFixed(1) + "°</b>";
   }
   document.getElementById("hudDims").innerHTML = "Silo: <b>" + s.h + "m × Ø" + s.d + "m</b><br>" + hudExtra;
   document.getElementById("hudTons").textContent = c.tons.toFixed(3) + " t";
