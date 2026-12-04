@@ -164,85 +164,61 @@ function getGrainPattern(ctx, prodName) {
   return pat;
 }
 
-let state = JSON.parse(localStorage.getItem("silos_tce_bosch_v2")) || {};
+let state = JSON.parse(localStorage.getItem("silos_tce_bosch_v4")) || {};
 let currentId = 1, yaw = -0.65, pitch = 0.42, zoom = 1.0;
 
-function solveHorizontalDist(L, hEmpty, tanA, maxR) {
-  const A = 1 + tanA * tanA;
-  const B = -2 * hEmpty * tanA;
-  const C = hEmpty * hEmpty - L * L;
-  const disc = B * B - 4 * A * C;
-  let d = 3.5;
-  if (disc >= 0) {
-    d = (-B + Math.sqrt(disc)) / (2 * A);
-  } else {
-    d = (hEmpty * tanA) / A;
-  }
-  return Math.max(0.5, Math.min(maxR - 0.5, d));
-}
-
-// Calcula automáticamente las lecturas láser teóricas desde el borde (al pico/cresta y al centro)
-function syncAutoLasers(s, st) {
+function syncAutoBosch(s, st) {
   const R = s.d / 2;
   const wallH = Math.max(0, Math.min(s.h, s.h - st.emptyM));
   const tanA = Math.tan(st.angle * Math.PI / 180);
 
   if (st.mode === "cono") {
     const hC = R * tanA;
-    st.laserVal = parseFloat(Math.hypot(R, hC - st.emptyM).toFixed(2));
-    st.laserCenter = st.laserVal;
+    // + si el pico sube por encima del borde, - si queda debajo del borde
+    st.boschIndVert = parseFloat((hC - st.emptyM).toFixed(2));
   } else if (st.mode === "invertido") {
     const hC = Math.min(R * tanA, wallH);
-    st.laserCenter = parseFloat(Math.hypot(R, st.emptyM + hC).toFixed(2));
-    st.laserVal = st.laserCenter;
+    st.boschIndVert = parseFloat((st.emptyM + hC).toFixed(2));
   } else if (st.mode === "crater") {
-    const dHoriz = solveHorizontalDist(st.laserVal, st.emptyM, tanA, R);
+    const dHoriz = Math.max(0.5, Math.min(R - 0.5, st.crestDist));
     const rCrest = R - dHoriz;
     const crestH = wallH + dHoriz * tanA;
     const centerH = Math.max(0, crestH - rCrest * tanA);
-    const dropFromRim = s.h - centerH;
-    st.laserCenter = parseFloat(Math.hypot(R, dropFromRim).toFixed(2));
+    st.boschIndVert = parseFloat((s.h - centerH).toFixed(2));
   }
 }
 
 SILOS.forEach(function(s) {
   if (!state[s.id]) {
-    state[s.id] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, laserVal: s.h, laserCenter: s.h, dens: 0 };
+    state[s.id] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, boschIndVert: -s.h, crestDist: 3.5, dens: 0 };
   }
 });
 
-function save() { localStorage.setItem("silos_tce_bosch_v2", JSON.stringify(state)); }
+function save() { localStorage.setItem("silos_tce_bosch_v4", JSON.stringify(state)); }
 
 function calcSilo(s, st) {
   const R = s.d / 2, area = Math.PI * R * R, maxVol = area * s.h;
   const wallH = Math.max(0, Math.min(s.h, s.h - st.emptyM));
   if (st.prod === "Vacío" || wallH <= 0) {
-    return { wallH: 0, crestH: 0, centerH: 0, coneH: 0, depthCenterFromRim: s.h, dHoriz: R, laserTiltDeg: 0, centerTiltDeg: 0, rCrest: R, rBottom: 0, vCyl: 0, vNetCone: 0, vTot: 0, maxVol: maxVol, tons: 0, pct: 0 };
+    return { wallH: 0, crestH: 0, centerH: 0, coneH: 0, depthCenterFromRim: s.h, dHoriz: R, boschTiltDeg: 0, rCrest: R, rBottom: 0, vCyl: 0, vNetCone: 0, vTot: 0, maxVol: maxVol, tons: 0, pct: 0 };
   }
   const rad = (st.angle * Math.PI) / 180;
   const tanA = Math.tan(rad);
   const vCyl = area * wallH;
-  let crestH = wallH, centerH = wallH, coneH = 0, dHoriz = R, laserTiltDeg = 0, centerTiltDeg = 0, rCrest = R, rBottom = 0, vNetCone = 0;
+  let crestH = wallH, centerH = wallH, coneH = 0, dHoriz = R, boschTiltDeg = 0, rCrest = R, rBottom = 0, vNetCone = 0;
 
   if (st.mode === "cono") {
-    const L = Math.max(R, st.laserVal);
-    const absDy = Math.sqrt(Math.max(0, L * L - R * R));
-    const hAuto = R * tanA;
-    let dy = (hAuto >= st.emptyM && L >= R) ? absDy : -absDy;
-    if (st.emptyM - absDy > 0 && st.emptyM + absDy > hAuto + 1.2) dy = -absDy;
-    else if (hAuto > st.emptyM) dy = absDy;
-
+    // boschIndVert = lectura vertical del Bosch del borde al pico (+ si sube encima del borde, - si baja)
+    const dy = st.boschIndVert;
     coneH = Math.max(0, st.emptyM + dy);
     centerH = wallH + coneH;
-    laserTiltDeg = Math.atan2(dy, R) * (180 / Math.PI);
-    centerTiltDeg = laserTiltDeg;
+    boschTiltDeg = Math.atan2(dy, R) * (180 / Math.PI);
     vNetCone = (1 / 3) * area * coneH;
   } else if (st.mode === "invertido") {
-    const Lc = Math.max(Math.hypot(R, st.emptyM), st.laserCenter);
-    const dropFromRim = Math.sqrt(Math.max(0, Lc * Lc - R * R));
+    // boschIndVert = profundidad vertical del Bosch del borde al fondo central
+    const dropFromRim = Math.max(st.emptyM, Math.abs(st.boschIndVert));
     const fullH = Math.max(0, dropFromRim - st.emptyM);
-    laserTiltDeg = Math.atan2(-dropFromRim, R) * (180 / Math.PI);
-    centerTiltDeg = laserTiltDeg;
+    boschTiltDeg = Math.atan2(-dropFromRim, R) * (180 / Math.PI);
 
     if (fullH <= wallH) {
       coneH = fullH;
@@ -255,16 +231,13 @@ function calcSilo(s, st) {
       vNetCone = -(1 / 3) * Math.PI * wallH * (R * R + R * rBottom + rBottom * rBottom);
     }
   } else if (st.mode === "crater") {
-    dHoriz = solveHorizontalDist(st.laserVal, st.emptyM, tanA, R);
+    dHoriz = Math.max(0.5, Math.min(R - 0.5, st.crestDist));
     rCrest = R - dHoriz;
     const hRise = dHoriz * tanA;
     crestH = wallH + hRise;
-    laserTiltDeg = Math.atan2(hRise - st.emptyM, dHoriz) * (180 / Math.PI);
 
-    // Profundidad al centro calculada desde la lectura Láser Borde -> Centro (editable)
-    const Lc = Math.max(R, st.laserCenter);
-    const dropFromRim = Math.min(s.h, Math.sqrt(Math.max(0, Lc * Lc - R * R)));
-    centerTiltDeg = Math.atan2(-dropFromRim, R) * (180 / Math.PI);
+    const dropFromRim = Math.min(s.h, Math.max(0, Math.abs(st.boschIndVert)));
+    boschTiltDeg = Math.atan2(-dropFromRim, R) * (180 / Math.PI);
     const targetCenterH = Math.max(0, Math.min(crestH, s.h - dropFromRim));
     const innerDrop = Math.max(0, crestH - targetCenterH);
 
@@ -281,8 +254,8 @@ function calcSilo(s, st) {
   const vTot = Math.max(0, vCyl + vNetCone);
   return {
     wallH: wallH, crestH: crestH, centerH: centerH, coneH: coneH, depthCenterFromRim: s.h - centerH,
-    dHoriz: dHoriz, laserTiltDeg: laserTiltDeg, centerTiltDeg: centerTiltDeg,
-    rCrest: rCrest, rBottom: rBottom, vCyl: vCyl, vNetCone: vNetCone, vTot: vTot, maxVol: maxVol, tons: vTot * st.dens, pct: (vTot / maxVol) * 100
+    dHoriz: dHoriz, boschTiltDeg: boschTiltDeg, rCrest: rCrest, rBottom: rBottom,
+    vCyl: vCyl, vNetCone: vNetCone, vTot: vTot, maxVol: maxVol, tons: vTot * st.dens, pct: (vTot / maxVol) * 100
   };
 }
 function drawCutaway3D() {
@@ -448,13 +421,8 @@ function render() {
 
   let hudExtra = "Pared: <b>" + c.wallH.toFixed(2) + "m</b> | Prof. Centro: <b>" + c.depthCenterFromRim.toFixed(2) + "m</b>";
   if (!isEmpty) {
-    const s1 = c.laserTiltDeg >= 0 ? "+" : "";
-    const s2 = c.centerTiltDeg >= 0 ? "+" : "";
-    if (st.mode === "crater") {
-      hudExtra += "<br>Áng. Cresta: <b style='color:#38bdf8'>" + s1 + c.laserTiltDeg.toFixed(1) + "°</b> | Centro: <b style='color:#38bdf8'>" + s2 + c.centerTiltDeg.toFixed(1) + "°</b>";
-    } else {
-      hudExtra += "<br>Áng. Bosch Centro: <b style='color:#38bdf8'>" + s2 + c.centerTiltDeg.toFixed(1) + "°</b>";
-    }
+    const sign = c.boschTiltDeg >= 0 ? "+" : "";
+    hudExtra += "<br>Áng. Bosch Centro: <b style='color:#38bdf8'>" + sign + c.boschTiltDeg.toFixed(1) + "°</b>";
   }
   document.getElementById("hudDims").innerHTML = "Silo: <b>" + s.h + "m × Ø" + s.d + "m</b><br>" + hudExtra;
   document.getElementById("hudTons").textContent = c.tons.toFixed(3) + " t";
@@ -472,20 +440,18 @@ function render() {
   }).join("");
 
   const dis = isEmpty ? "disabled" : "";
+  const maxCrest = (s.d / 2 - 0.5).toFixed(1);
   let bottomRowHTML = "";
-  if (st.mode === "cono") {
-    bottomRowHTML = '<div class="row-2">' +
-      '<div class="field"><label>Ángulo Reposo (°)</label><input type="number" id="inAngle" step="0.1" min="5" max="50" value="' + st.angle + '" ' + dis + '></div>' +
-      '<div class="field"><label>Láser Borde → Pico (m)</label><input type="number" id="inLaser" step="0.01" min="0.5" max="35" value="' + st.laserVal.toFixed(2) + '" ' + dis + '></div></div>';
-  } else if (st.mode === "invertido") {
-    bottomRowHTML = '<div class="row-2">' +
-      '<div class="field"><label>Ángulo Reposo (°)</label><input type="number" id="inAngle" step="0.1" min="5" max="50" value="' + st.angle + '" ' + dis + '></div>' +
-      '<div class="field"><label>Láser Borde → Centro (m)</label><input type="number" id="inLaserCenter" step="0.01" min="0.5" max="35" value="' + st.laserCenter.toFixed(2) + '" ' + dis + '></div></div>';
-  } else {
+  if (st.mode === "crater") {
     bottomRowHTML = '<div class="row-3">' +
       '<div class="field"><label>Áng. Reposo (°)</label><input type="number" id="inAngle" step="0.1" min="5" max="50" value="' + st.angle + '" ' + dis + '></div>' +
-      '<div class="field"><label>Láser→Cresta (m)</label><input type="number" id="inLaser" step="0.01" min="0.5" max="35" value="' + st.laserVal.toFixed(2) + '" ' + dis + '></div>' +
-      '<div class="field"><label>Láser→Centro (m)</label><input type="number" id="inLaserCenter" step="0.01" min="0.5" max="35" value="' + st.laserCenter.toFixed(2) + '" ' + dis + '></div></div>';
+      '<div class="field"><label>Pared→Cresta (m)</label><input type="number" id="inCrest" step="0.1" min="0.5" max="' + maxCrest + '" value="' + st.crestDist.toFixed(1) + '" ' + dis + '></div>' +
+      '<div class="field"><label>Bosch Ind. Vert (m)</label><input type="number" id="inBoschVert" step="0.01" min="0" max="30" value="' + Math.abs(st.boschIndVert).toFixed(2) + '" ' + dis + '></div></div>';
+  } else {
+    const boschVal = st.mode === "cono" ? st.boschIndVert.toFixed(2) : Math.abs(st.boschIndVert).toFixed(2);
+    bottomRowHTML = '<div class="row-2">' +
+      '<div class="field"><label>Ángulo Reposo (°)</label><input type="number" id="inAngle" step="0.1" min="5" max="50" value="' + st.angle + '" ' + dis + '></div>' +
+      '<div class="field"><label>Bosch Ind. Vert (m)</label><input type="number" id="inBoschVert" step="0.01" min="-25" max="30" value="' + boschVal + '" ' + dis + '></div></div>';
   }
 
   document.getElementById("controlsCard").innerHTML =
@@ -510,59 +476,57 @@ function render() {
     if (st.prod !== "Vacío") {
       st.angle = getAngleByCond(st.prod, st.cond);
       if (st.emptyM >= s.h) st.emptyM = parseFloat((s.h / 2).toFixed(2));
-      syncAutoLasers(s, st);
-    } else { st.emptyM = s.h; st.laserVal = s.h; st.laserCenter = s.h; }
+      syncAutoBosch(s, st);
+    } else { st.emptyM = s.h; st.boschIndVert = -s.h; }
     save(); render();
   };
   document.getElementById("inCond").onchange = function(e) {
     st.cond = parseInt(e.target.value);
     if (st.prod !== "Vacío") {
       st.angle = getAngleByCond(st.prod, st.cond);
-      syncAutoLasers(s, st);
+      syncAutoBosch(s, st);
     }
     save(); render();
   };
   document.getElementById("inDens").onchange = function(e) { st.dens = parseFloat(e.target.value) || 0; save(); render(); };
   document.getElementById("inEmpty").onchange = function(e) {
     st.emptyM = Math.max(0, Math.min(s.h, parseFloat(e.target.value) || 0));
-    syncAutoLasers(s, st);
+    syncAutoBosch(s, st);
     save(); render();
   };
   document.getElementById("inAngle").onchange = function(e) {
     st.angle = Math.max(1, Math.min(60, parseFloat(e.target.value) || 21.5));
-    syncAutoLasers(s, st);
+    syncAutoBosch(s, st);
     save(); render();
   };
-  if (document.getElementById("inLaser")) {
-    document.getElementById("inLaser").onchange = function(e) {
-      st.laserVal = Math.max(0.5, Math.min(35, parseFloat(e.target.value) || 4.5));
-      if (st.mode === "crater") {
-        // Recalcula el láser al centro automático de esa nueva cresta
-        const R = s.d / 2, wallH = Math.max(0, s.h - st.emptyM), tanA = Math.tan(st.angle * Math.PI / 180);
-        const dH = solveHorizontalDist(st.laserVal, st.emptyM, tanA, R);
-        const rCr = R - dH, crH = wallH + dH * tanA, ceH = Math.max(0, crH - rCr * tanA);
-        st.laserCenter = parseFloat(Math.hypot(R, s.h - ceH).toFixed(2));
-      } else if (st.mode === "cono") {
-        const res = calcSilo(s, st);
-        st.angle = parseFloat((Math.atan2(res.coneH, s.d / 2) * (180 / Math.PI)).toFixed(1));
-      }
+  if (document.getElementById("inCrest")) {
+    document.getElementById("inCrest").onchange = function(e) {
+      st.crestDist = Math.max(0.5, Math.min(s.d / 2 - 0.5, parseFloat(e.target.value) || 3.5));
+      syncAutoBosch(s, st);
       save(); render();
     };
   }
-  if (document.getElementById("inLaserCenter")) {
-    document.getElementById("inLaserCenter").onchange = function(e) {
-      st.laserCenter = Math.max(0.5, Math.min(35, parseFloat(e.target.value) || 10.0));
-      if (st.mode === "invertido") {
-        const res = calcSilo(s, st);
-        st.angle = parseFloat((Math.atan2(res.coneH, s.d / 2) * (180 / Math.PI)).toFixed(1));
-      }
-      save(); render();
-    };
-  }
+  document.getElementById("inBoschVert").onchange = function(e) {
+    const val = parseFloat(e.target.value) || 0;
+    const R = s.d / 2;
+    if (st.mode === "cono") {
+      st.boschIndVert = val;
+      const coneH = Math.max(0, st.emptyM + val);
+      st.angle = parseFloat((Math.atan2(coneH, R) * (180 / Math.PI)).toFixed(1));
+    } else if (st.mode === "invertido") {
+      const drop = Math.max(st.emptyM, Math.abs(val));
+      st.boschIndVert = drop;
+      const embudoH = Math.max(0, drop - st.emptyM);
+      st.angle = parseFloat((Math.atan2(embudoH, R) * (180 / Math.PI)).toFixed(1));
+    } else {
+      st.boschIndVert = Math.min(s.h, Math.max(0, Math.abs(val)));
+    }
+    save(); render();
+  };
   document.querySelectorAll(".mode-btn").forEach(function(btn) {
     btn.onclick = function() {
       st.mode = btn.getAttribute("data-m");
-      if (st.prod !== "Vacío") syncAutoLasers(s, st);
+      if (st.prod !== "Vacío") syncAutoBosch(s, st);
       save(); render();
     };
   });
@@ -594,7 +558,7 @@ document.getElementById("zOut").onclick = function() { zoom = Math.max(0.6, zoom
 document.getElementById("btnReset").onclick = function() {
   const s = SILOS.find(function(x) { return x.id === currentId; });
   if (confirm("¿Vaciar Silo #" + currentId + "?")) {
-    state[currentId] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, laserVal: s.h, laserCenter: s.h, dens: 0 };
+    state[currentId] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, boschIndVert: -s.h, crestDist: 3.5, dens: 0 };
     save(); render();
   }
 };
