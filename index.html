@@ -163,16 +163,18 @@ function getGrainPattern(ctx, prodName) {
   return pat;
 }
 
-let state = JSON.parse(localStorage.getItem("silos_tce_laser_v2")) || {};
+let state = JSON.parse(localStorage.getItem("silos_tce_laser_v3")) || {};
 let currentId = 1, yaw = -0.65, pitch = 0.42, zoom = 1.0;
 
 SILOS.forEach(function(s) {
   if (!state[s.id]) {
-    state[s.id] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, laserDist: 4.5, dens: 0 };
+    const defAng = 21.5;
+    const defCone = parseFloat(((s.d / 2) * Math.tan(defAng * Math.PI / 180)).toFixed(2));
+    state[s.id] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: defAng, customConeH: defCone, laserDist: 4.5, dens: 0 };
   }
 });
 
-function save() { localStorage.setItem("silos_tce_laser_v2", JSON.stringify(state)); }
+function save() { localStorage.setItem("silos_tce_laser_v3", JSON.stringify(state)); }
 
 function solveHorizontalDist(L, hEmpty, tanA, maxR) {
   const A = 1 + tanA * tanA;
@@ -200,7 +202,7 @@ function calcSilo(s, st) {
   let crestH = wallH, centerH = wallH, coneH = 0, dHoriz = 0, laserTiltDeg = 0, rCrest = R, rBottom = 0, vNetCone = 0;
 
   if (st.mode === "cono") {
-    coneH = R * tanA;
+    coneH = Math.max(0, st.customConeH !== undefined ? st.customConeH : R * tanA);
     centerH = wallH + coneH;
     vNetCone = (1 / 3) * area * coneH;
   } else if (st.mode === "invertido") {
@@ -221,7 +223,6 @@ function calcSilo(s, st) {
     const hRise = dHoriz * tanA;
     crestH = wallH + hRise;
 
-    // Ángulo vertical del rayo láser respecto a la horizontal (- hacia abajo, + hacia arriba)
     const verticalDiff = hRise - st.emptyM;
     laserTiltDeg = Math.atan2(verticalDiff, dHoriz) * (180 / Math.PI);
 
@@ -431,7 +432,10 @@ function render() {
   }).join("");
 
   const dis = isEmpty ? "disabled" : "";
-  const disCrater = (isEmpty || st.mode !== "crater") ? "disabled" : "";
+  const isCono = st.mode === "cono";
+  const rightFieldHTML = isCono
+    ? '<div class="field"><label>Altura Cono Real (m)</label><input type="number" id="inConeH" step="0.05" min="0" max="15" value="' + c.coneH.toFixed(2) + '" ' + dis + '></div>'
+    : '<div class="field"><label>Láser Inclinado→Cresta (m)</label><input type="number" id="inLaser" step="0.05" min="0.5" max="25" value="' + st.laserDist.toFixed(2) + '" ' + (isEmpty || st.mode !== "crater" ? "disabled" : "") + '></div>';
 
   document.getElementById("controlsCard").innerHTML =
     '<div class="row-2"><div class="field"><label>Grano Almacenado</label><select id="inProd">' + opts + '</select></div>' +
@@ -446,8 +450,7 @@ function render() {
     '<input type="number" id="inDens" step="0.001" value="' + st.dens + '" ' + dis + '></div></div>' +
     '<div class="row-2"><div class="field"><label>Ángulo Reposo (°)</label>' +
     '<input type="number" id="inAngle" step="0.1" min="5" max="50" value="' + st.angle + '" ' + dis + '></div>' +
-    '<div class="field"><label>Láser Inclinado→Cresta (m)</label>' +
-    '<input type="number" id="inLaser" step="0.05" min="0.5" max="25" value="' + st.laserDist.toFixed(2) + '" ' + disCrater + '></div></div>' +
+    rightFieldHTML + '</div>' +
     '<div class="breakdown"><span>Cil: <b>' + c.vCyl.toFixed(1) + ' m³</b></span>' +
     '<span>Alt. Cono: <b>' + c.coneH.toFixed(2) + ' m</b></span>' +
     '<span>Cono/M: <b>' + (c.vNetCone >= 0 ? "+" : "") + c.vNetCone.toFixed(1) + ' m³</b></span>' +
@@ -457,19 +460,37 @@ function render() {
     st.prod = e.target.value; st.dens = PRODUCTS[st.prod].dens;
     if (st.prod !== "Vacío") {
       st.angle = getAngleByCond(st.prod, st.cond);
+      st.customConeH = parseFloat(((s.d / 2) * Math.tan(st.angle * Math.PI / 180)).toFixed(2));
       if (st.emptyM >= s.h) st.emptyM = parseFloat((s.h / 2).toFixed(2));
-    } else { st.emptyM = s.h; }
+    } else { st.emptyM = s.h; st.customConeH = 0; }
     save(); render();
   };
   document.getElementById("inCond").onchange = function(e) {
     st.cond = parseInt(e.target.value);
-    if (st.prod !== "Vacío") st.angle = getAngleByCond(st.prod, st.cond);
+    if (st.prod !== "Vacío") {
+      st.angle = getAngleByCond(st.prod, st.cond);
+      st.customConeH = parseFloat(((s.d / 2) * Math.tan(st.angle * Math.PI / 180)).toFixed(2));
+    }
     save(); render();
   };
   document.getElementById("inDens").onchange = function(e) { st.dens = parseFloat(e.target.value) || 0; save(); render(); };
   document.getElementById("inEmpty").onchange = function(e) { st.emptyM = Math.max(0, Math.min(s.h, parseFloat(e.target.value) || 0)); save(); render(); };
-  document.getElementById("inAngle").onchange = function(e) { st.angle = Math.max(1, Math.min(60, parseFloat(e.target.value) || 21.5)); save(); render(); };
-  document.getElementById("inLaser").onchange = function(e) { st.laserDist = Math.max(0.5, Math.min(30, parseFloat(e.target.value) || 4.5)); save(); render(); };
+  document.getElementById("inAngle").onchange = function(e) {
+    st.angle = Math.max(1, Math.min(60, parseFloat(e.target.value) || 21.5));
+    st.customConeH = parseFloat(((s.d / 2) * Math.tan(st.angle * Math.PI / 180)).toFixed(2));
+    save(); render();
+  };
+  if (isCono && document.getElementById("inConeH")) {
+    document.getElementById("inConeH").onchange = function(e) {
+      const hVal = Math.max(0, Math.min(15, parseFloat(e.target.value) || 0));
+      st.customConeH = hVal;
+      st.angle = parseFloat((Math.atan2(hVal, s.d / 2) * (180 / Math.PI)).toFixed(1));
+      save(); render();
+    };
+  }
+  if (!isCono && document.getElementById("inLaser")) {
+    document.getElementById("inLaser").onchange = function(e) { st.laserDist = Math.max(0.5, Math.min(30, parseFloat(e.target.value) || 4.5)); save(); render(); };
+  }
   document.querySelectorAll(".mode-btn").forEach(function(btn) {
     btn.onclick = function() { st.mode = btn.getAttribute("data-m"); save(); render(); };
   });
@@ -501,7 +522,9 @@ document.getElementById("zOut").onclick = function() { zoom = Math.max(0.6, zoom
 document.getElementById("btnReset").onclick = function() {
   const s = SILOS.find(function(x) { return x.id === currentId; });
   if (confirm("¿Vaciar Silo #" + currentId + "?")) {
-    state[currentId] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, laserDist: 4.5, dens: 0 };
+    const defAng = 21.5;
+    const defCone = parseFloat(((s.d / 2) * Math.tan(defAng * Math.PI / 180)).toFixed(2));
+    state[currentId] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: defAng, customConeH: defCone, laserDist: 4.5, dens: 0 };
     save(); render();
   }
 };
