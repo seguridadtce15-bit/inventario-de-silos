@@ -39,7 +39,7 @@
   }
   .global-bar strong { color: #fff; font-size: 0.88rem; }
   .stage-3d {
-    position: relative; width: 100%; height: 350px;
+    position: relative; width: 100%; height: 345px;
     background: radial-gradient(circle at 50% 50%, #1e293b 0%, #050914 82%);
     border-radius: 16px; border: 1px solid var(--border);
     display: flex; align-items: center; justify-content: center;
@@ -55,7 +55,7 @@
   .hud-badge {
     background: rgba(15, 23, 42, 0.88); padding: 5px 9px;
     border-radius: 8px; border: 1px solid var(--border);
-    font-size: 0.71rem; color: var(--muted); line-height: 1.38;
+    font-size: 0.70rem; color: var(--muted); line-height: 1.38;
   }
   .hud-tons {
     text-align: right; background: rgba(15, 23, 42, 0.9);
@@ -74,10 +74,11 @@
   .rotate-hint { position: absolute; bottom: 9px; left: 12px; font-size: 0.68rem; color: var(--accent); opacity: 0.85; pointer-events: none; }
   .controls-card { background: var(--panel); border-radius: 14px; padding: 12px; border: 1px solid var(--border); }
   .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-  .field label { display: flex; justify-content: space-between; font-size: 0.71rem; color: var(--muted); margin-bottom: 3px; font-weight: 600; }
+  .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+  .field label { display: flex; justify-content: space-between; font-size: 0.69rem; color: var(--muted); margin-bottom: 3px; font-weight: 600; }
   select, input[type="number"] {
-    width: 100%; padding: 9px 9px; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--card); color: #fff; font-size: 0.88rem; font-weight: 600;
+    width: 100%; padding: 8px 8px; border-radius: 8px; border: 1px solid var(--border);
+    background: var(--card); color: #fff; font-size: 0.86rem; font-weight: 600;
   }
   .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; background: var(--bg); padding: 4px; border-radius: 10px; margin-bottom: 8px; }
   .mode-btn { padding: 8px 2px; border: none; border-radius: 7px; font-size: 0.72rem; font-weight: 700; cursor: pointer; background: transparent; color: var(--muted); }
@@ -104,7 +105,7 @@
       <span class="sub" id="hudVol">0 m³ (0%)</span>
     </div>
   </div>
-  <canvas id="canvas3d" width="460" height="350"></canvas>
+  <canvas id="canvas3d" width="460" height="345"></canvas>
   <div class="rotate-hint">✥ 1 dedo: Girar 360° X/Y • 2 dedos / Rueda: Zoom</div>
   <div class="zoom-pad">
     <button class="z-btn" id="zIn">+</button>
@@ -163,32 +164,8 @@ function getGrainPattern(ctx, prodName) {
   return pat;
 }
 
-let state = JSON.parse(localStorage.getItem("silos_tce_bosch_v1")) || {};
+let state = JSON.parse(localStorage.getItem("silos_tce_bosch_v2")) || {};
 let currentId = 1, yaw = -0.65, pitch = 0.42, zoom = 1.0;
-
-function calcAutoLaser(s, mode, emptyM, angleDeg, laserCrater) {
-  const R = s.d / 2;
-  const tanA = Math.tan(angleDeg * Math.PI / 180);
-  if (mode === "cono") {
-    const hC = R * tanA;
-    const dy = hC - emptyM;
-    return parseFloat(Math.hypot(R, dy).toFixed(2));
-  } else if (mode === "invertido") {
-    const wallH = Math.max(0, s.h - emptyM);
-    const hC = Math.min(R * tanA, wallH);
-    const dy = -(emptyM + hC);
-    return parseFloat(Math.hypot(R, dy).toFixed(2));
-  }
-  return laserCrater || 4.5;
-}
-
-SILOS.forEach(function(s) {
-  if (!state[s.id]) {
-    state[s.id] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, laserVal: s.h, laserCrater: 4.5, dens: 0 };
-  }
-});
-
-function save() { localStorage.setItem("silos_tce_bosch_v1", JSON.stringify(state)); }
 
 function solveHorizontalDist(L, hEmpty, tanA, maxR) {
   const A = 1 + tanA * tanA;
@@ -204,42 +181,68 @@ function solveHorizontalDist(L, hEmpty, tanA, maxR) {
   return Math.max(0.5, Math.min(maxR - 0.5, d));
 }
 
+// Calcula automáticamente las lecturas láser teóricas desde el borde (al pico/cresta y al centro)
+function syncAutoLasers(s, st) {
+  const R = s.d / 2;
+  const wallH = Math.max(0, Math.min(s.h, s.h - st.emptyM));
+  const tanA = Math.tan(st.angle * Math.PI / 180);
+
+  if (st.mode === "cono") {
+    const hC = R * tanA;
+    st.laserVal = parseFloat(Math.hypot(R, hC - st.emptyM).toFixed(2));
+    st.laserCenter = st.laserVal;
+  } else if (st.mode === "invertido") {
+    const hC = Math.min(R * tanA, wallH);
+    st.laserCenter = parseFloat(Math.hypot(R, st.emptyM + hC).toFixed(2));
+    st.laserVal = st.laserCenter;
+  } else if (st.mode === "crater") {
+    const dHoriz = solveHorizontalDist(st.laserVal, st.emptyM, tanA, R);
+    const rCrest = R - dHoriz;
+    const crestH = wallH + dHoriz * tanA;
+    const centerH = Math.max(0, crestH - rCrest * tanA);
+    const dropFromRim = s.h - centerH;
+    st.laserCenter = parseFloat(Math.hypot(R, dropFromRim).toFixed(2));
+  }
+}
+
+SILOS.forEach(function(s) {
+  if (!state[s.id]) {
+    state[s.id] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, laserVal: s.h, laserCenter: s.h, dens: 0 };
+  }
+});
+
+function save() { localStorage.setItem("silos_tce_bosch_v2", JSON.stringify(state)); }
+
 function calcSilo(s, st) {
   const R = s.d / 2, area = Math.PI * R * R, maxVol = area * s.h;
   const wallH = Math.max(0, Math.min(s.h, s.h - st.emptyM));
   if (st.prod === "Vacío" || wallH <= 0) {
-    return { wallH: 0, crestH: 0, centerH: 0, coneH: 0, dHoriz: R, laserTiltDeg: 0, rCrest: R, rBottom: 0, vCyl: 0, vNetCone: 0, vTot: 0, maxVol: maxVol, tons: 0, pct: 0 };
+    return { wallH: 0, crestH: 0, centerH: 0, coneH: 0, depthCenterFromRim: s.h, dHoriz: R, laserTiltDeg: 0, centerTiltDeg: 0, rCrest: R, rBottom: 0, vCyl: 0, vNetCone: 0, vTot: 0, maxVol: maxVol, tons: 0, pct: 0 };
   }
   const rad = (st.angle * Math.PI) / 180;
   const tanA = Math.tan(rad);
   const vCyl = area * wallH;
-  let crestH = wallH, centerH = wallH, coneH = 0, dHoriz = R, laserTiltDeg = 0, rCrest = R, rBottom = 0, vNetCone = 0;
+  let crestH = wallH, centerH = wallH, coneH = 0, dHoriz = R, laserTiltDeg = 0, centerTiltDeg = 0, rCrest = R, rBottom = 0, vNetCone = 0;
 
   if (st.mode === "cono") {
-    // Pitágoras desde el borde: L^2 = R^2 + dy^2 => |dy| = sqrt(L^2 - R^2)
     const L = Math.max(R, st.laserVal);
     const absDy = Math.sqrt(Math.max(0, L * L - R * R));
-    // Determina si el pico está por encima o por debajo del borde de medición
     const hAuto = R * tanA;
-    const signDy = (hAuto >= st.emptyM && L >= R) ? 1 : -1;
-    // Si el usuario ingresó un L mayor a emptyM cuando el pico supera el borde, sube; si L < emptyM, el pico está por encima del nivel de pared pero debajo del borde
-    let dy = signDy * absDy;
-    if (st.emptyM - absDy > 0 && st.emptyM + absDy > hAuto + 1.2) {
-      dy = -absDy; // Pico sigue debajo del borde del silo
-    } else if (hAuto > st.emptyM) {
-      dy = absDy;  // Pico rebasa el borde hacia el techo
-    }
+    let dy = (hAuto >= st.emptyM && L >= R) ? absDy : -absDy;
+    if (st.emptyM - absDy > 0 && st.emptyM + absDy > hAuto + 1.2) dy = -absDy;
+    else if (hAuto > st.emptyM) dy = absDy;
+
     coneH = Math.max(0, st.emptyM + dy);
     centerH = wallH + coneH;
     laserTiltDeg = Math.atan2(dy, R) * (180 / Math.PI);
+    centerTiltDeg = laserTiltDeg;
     vNetCone = (1 / 3) * area * coneH;
   } else if (st.mode === "invertido") {
-    // Disparo desde el borde hasta el fondo central del embudo (radio = R)
-    const L = Math.max(Math.hypot(R, st.emptyM), st.laserVal);
-    const absDy = Math.sqrt(Math.max(0, L * L - R * R));
-    const depthMeasured = Math.max(0, absDy - st.emptyM);
-    const fullH = depthMeasured;
-    laserTiltDeg = Math.atan2(-absDy, R) * (180 / Math.PI);
+    const Lc = Math.max(Math.hypot(R, st.emptyM), st.laserCenter);
+    const dropFromRim = Math.sqrt(Math.max(0, Lc * Lc - R * R));
+    const fullH = Math.max(0, dropFromRim - st.emptyM);
+    laserTiltDeg = Math.atan2(-dropFromRim, R) * (180 / Math.PI);
+    centerTiltDeg = laserTiltDeg;
 
     if (fullH <= wallH) {
       coneH = fullH;
@@ -256,31 +259,29 @@ function calcSilo(s, st) {
     rCrest = R - dHoriz;
     const hRise = dHoriz * tanA;
     crestH = wallH + hRise;
+    laserTiltDeg = Math.atan2(hRise - st.emptyM, dHoriz) * (180 / Math.PI);
 
-    const verticalDiff = hRise - st.emptyM;
-    laserTiltDeg = Math.atan2(verticalDiff, dHoriz) * (180 / Math.PI);
+    // Profundidad al centro calculada desde la lectura Láser Borde -> Centro (editable)
+    const Lc = Math.max(R, st.laserCenter);
+    const dropFromRim = Math.min(s.h, Math.sqrt(Math.max(0, Lc * Lc - R * R)));
+    centerTiltDeg = Math.atan2(-dropFromRim, R) * (180 / Math.PI);
+    const targetCenterH = Math.max(0, Math.min(crestH, s.h - dropFromRim));
+    const innerDrop = Math.max(0, crestH - targetCenterH);
 
     const vToCrest = area * crestH;
     const vOuterCut = (1 / 3) * Math.PI * hRise * (R * R + R * rCrest + rCrest * rCrest) - (Math.PI * rCrest * rCrest * hRise);
-    const hDropFull = rCrest * tanA;
-    let vInnerCut = 0;
-    if (hDropFull <= crestH) {
-      coneH = hDropFull;
-      centerH = crestH - hDropFull;
-      vInnerCut = (1 / 3) * Math.PI * rCrest * rCrest * hDropFull;
-    } else {
-      coneH = crestH;
-      centerH = 0;
-      rBottom = rCrest * (1 - crestH / hDropFull);
-      vInnerCut = (1 / 3) * Math.PI * crestH * (rCrest * rCrest + rCrest * rBottom + rBottom * rBottom);
-    }
+    coneH = innerDrop;
+    centerH = targetCenterH;
+    const vInnerCut = (1 / 3) * Math.PI * rCrest * rCrest * innerDrop;
+
     const vTotalM = vToCrest - vOuterCut - vInnerCut;
     vNetCone = vTotalM - vCyl;
   }
 
   const vTot = Math.max(0, vCyl + vNetCone);
   return {
-    wallH: wallH, crestH: crestH, centerH: centerH, coneH: coneH, dHoriz: dHoriz, laserTiltDeg: laserTiltDeg,
+    wallH: wallH, crestH: crestH, centerH: centerH, coneH: coneH, depthCenterFromRim: s.h - centerH,
+    dHoriz: dHoriz, laserTiltDeg: laserTiltDeg, centerTiltDeg: centerTiltDeg,
     rCrest: rCrest, rBottom: rBottom, vCyl: vCyl, vNetCone: vNetCone, vTot: vTot, maxVol: maxVol, tons: vTot * st.dens, pct: (vTot / maxVol) * 100
   };
 }
@@ -445,10 +446,15 @@ function render() {
   const s = SILOS.find(function(x) { return x.id === currentId; });
   const st = state[currentId], c = calcSilo(s, st), isEmpty = st.prod === "Vacío";
 
-  let hudExtra = "Pared Grano: <b>" + c.wallH.toFixed(2) + "m</b>";
+  let hudExtra = "Pared: <b>" + c.wallH.toFixed(2) + "m</b> | Prof. Centro: <b>" + c.depthCenterFromRim.toFixed(2) + "m</b>";
   if (!isEmpty) {
-    const sign = c.laserTiltDeg >= 0 ? "+" : "";
-    hudExtra += "<br>Horiz: <b>" + c.dHoriz.toFixed(2) + "m</b> | Áng. Bosch: <b style='color:#38bdf8'>" + sign + c.laserTiltDeg.toFixed(1) + "°</b>";
+    const s1 = c.laserTiltDeg >= 0 ? "+" : "";
+    const s2 = c.centerTiltDeg >= 0 ? "+" : "";
+    if (st.mode === "crater") {
+      hudExtra += "<br>Áng. Cresta: <b style='color:#38bdf8'>" + s1 + c.laserTiltDeg.toFixed(1) + "°</b> | Centro: <b style='color:#38bdf8'>" + s2 + c.centerTiltDeg.toFixed(1) + "°</b>";
+    } else {
+      hudExtra += "<br>Áng. Bosch Centro: <b style='color:#38bdf8'>" + s2 + c.centerTiltDeg.toFixed(1) + "°</b>";
+    }
   }
   document.getElementById("hudDims").innerHTML = "Silo: <b>" + s.h + "m × Ø" + s.d + "m</b><br>" + hudExtra;
   document.getElementById("hudTons").textContent = c.tons.toFixed(3) + " t";
@@ -466,7 +472,21 @@ function render() {
   }).join("");
 
   const dis = isEmpty ? "disabled" : "";
-  const laserLabel = st.mode === "cono" ? "Láser Borde → Pico (m)" : (st.mode === "invertido" ? "Láser Borde → Fondo (m)" : "Láser Borde → Cresta (m)");
+  let bottomRowHTML = "";
+  if (st.mode === "cono") {
+    bottomRowHTML = '<div class="row-2">' +
+      '<div class="field"><label>Ángulo Reposo (°)</label><input type="number" id="inAngle" step="0.1" min="5" max="50" value="' + st.angle + '" ' + dis + '></div>' +
+      '<div class="field"><label>Láser Borde → Pico (m)</label><input type="number" id="inLaser" step="0.01" min="0.5" max="35" value="' + st.laserVal.toFixed(2) + '" ' + dis + '></div></div>';
+  } else if (st.mode === "invertido") {
+    bottomRowHTML = '<div class="row-2">' +
+      '<div class="field"><label>Ángulo Reposo (°)</label><input type="number" id="inAngle" step="0.1" min="5" max="50" value="' + st.angle + '" ' + dis + '></div>' +
+      '<div class="field"><label>Láser Borde → Centro (m)</label><input type="number" id="inLaserCenter" step="0.01" min="0.5" max="35" value="' + st.laserCenter.toFixed(2) + '" ' + dis + '></div></div>';
+  } else {
+    bottomRowHTML = '<div class="row-3">' +
+      '<div class="field"><label>Áng. Reposo (°)</label><input type="number" id="inAngle" step="0.1" min="5" max="50" value="' + st.angle + '" ' + dis + '></div>' +
+      '<div class="field"><label>Láser→Cresta (m)</label><input type="number" id="inLaser" step="0.01" min="0.5" max="35" value="' + st.laserVal.toFixed(2) + '" ' + dis + '></div>' +
+      '<div class="field"><label>Láser→Centro (m)</label><input type="number" id="inLaserCenter" step="0.01" min="0.5" max="35" value="' + st.laserCenter.toFixed(2) + '" ' + dis + '></div></div>';
+  }
 
   document.getElementById("controlsCard").innerHTML =
     '<div class="row-2"><div class="field"><label>Grano Almacenado</label><select id="inProd">' + opts + '</select></div>' +
@@ -479,10 +499,7 @@ function render() {
     '<input type="number" id="inEmpty" step="0.01" min="0" max="' + s.h + '" value="' + st.emptyM.toFixed(2) + '" ' + dis + '></div>' +
     '<div class="field"><label>Densidad (t/m³)</label>' +
     '<input type="number" id="inDens" step="0.001" value="' + st.dens + '" ' + dis + '></div></div>' +
-    '<div class="row-2"><div class="field"><label>Ángulo Reposo (°)</label>' +
-    '<input type="number" id="inAngle" step="0.1" min="5" max="50" value="' + st.angle + '" ' + dis + '></div>' +
-    '<div class="field"><label>' + laserLabel + '</label>' +
-    '<input type="number" id="inLaser" step="0.01" min="0.5" max="35" value="' + st.laserVal.toFixed(2) + '" ' + dis + '></div></div>' +
+    bottomRowHTML +
     '<div class="breakdown"><span>Cil: <b>' + c.vCyl.toFixed(1) + ' m³</b></span>' +
     '<span>Alt. Cono: <b>' + c.coneH.toFixed(2) + ' m</b></span>' +
     '<span>Cono/M: <b>' + (c.vNetCone >= 0 ? "+" : "") + c.vNetCone.toFixed(1) + ' m³</b></span>' +
@@ -493,41 +510,59 @@ function render() {
     if (st.prod !== "Vacío") {
       st.angle = getAngleByCond(st.prod, st.cond);
       if (st.emptyM >= s.h) st.emptyM = parseFloat((s.h / 2).toFixed(2));
-      st.laserVal = calcAutoLaser(s, st.mode, st.emptyM, st.angle, st.laserCrater);
-    } else { st.emptyM = s.h; st.laserVal = s.h; }
+      syncAutoLasers(s, st);
+    } else { st.emptyM = s.h; st.laserVal = s.h; st.laserCenter = s.h; }
     save(); render();
   };
   document.getElementById("inCond").onchange = function(e) {
     st.cond = parseInt(e.target.value);
     if (st.prod !== "Vacío") {
       st.angle = getAngleByCond(st.prod, st.cond);
-      st.laserVal = calcAutoLaser(s, st.mode, st.emptyM, st.angle, st.laserCrater);
+      syncAutoLasers(s, st);
     }
     save(); render();
   };
   document.getElementById("inDens").onchange = function(e) { st.dens = parseFloat(e.target.value) || 0; save(); render(); };
   document.getElementById("inEmpty").onchange = function(e) {
     st.emptyM = Math.max(0, Math.min(s.h, parseFloat(e.target.value) || 0));
-    st.laserVal = calcAutoLaser(s, st.mode, st.emptyM, st.angle, st.laserCrater);
+    syncAutoLasers(s, st);
     save(); render();
   };
   document.getElementById("inAngle").onchange = function(e) {
     st.angle = Math.max(1, Math.min(60, parseFloat(e.target.value) || 21.5));
-    st.laserVal = calcAutoLaser(s, st.mode, st.emptyM, st.angle, st.laserCrater);
+    syncAutoLasers(s, st);
     save(); render();
   };
-  document.getElementById("inLaser").onchange = function(e) {
-    const val = Math.max(0.5, Math.min(35, parseFloat(e.target.value) || 4.5));
-    st.laserVal = val;
-    if (st.mode === "crater") st.laserCrater = val;
-    save(); render();
-  };
+  if (document.getElementById("inLaser")) {
+    document.getElementById("inLaser").onchange = function(e) {
+      st.laserVal = Math.max(0.5, Math.min(35, parseFloat(e.target.value) || 4.5));
+      if (st.mode === "crater") {
+        // Recalcula el láser al centro automático de esa nueva cresta
+        const R = s.d / 2, wallH = Math.max(0, s.h - st.emptyM), tanA = Math.tan(st.angle * Math.PI / 180);
+        const dH = solveHorizontalDist(st.laserVal, st.emptyM, tanA, R);
+        const rCr = R - dH, crH = wallH + dH * tanA, ceH = Math.max(0, crH - rCr * tanA);
+        st.laserCenter = parseFloat(Math.hypot(R, s.h - ceH).toFixed(2));
+      } else if (st.mode === "cono") {
+        const res = calcSilo(s, st);
+        st.angle = parseFloat((Math.atan2(res.coneH, s.d / 2) * (180 / Math.PI)).toFixed(1));
+      }
+      save(); render();
+    };
+  }
+  if (document.getElementById("inLaserCenter")) {
+    document.getElementById("inLaserCenter").onchange = function(e) {
+      st.laserCenter = Math.max(0.5, Math.min(35, parseFloat(e.target.value) || 10.0));
+      if (st.mode === "invertido") {
+        const res = calcSilo(s, st);
+        st.angle = parseFloat((Math.atan2(res.coneH, s.d / 2) * (180 / Math.PI)).toFixed(1));
+      }
+      save(); render();
+    };
+  }
   document.querySelectorAll(".mode-btn").forEach(function(btn) {
     btn.onclick = function() {
       st.mode = btn.getAttribute("data-m");
-      if (st.prod !== "Vacío") {
-        st.laserVal = calcAutoLaser(s, st.mode, st.emptyM, st.angle, st.laserCrater);
-      }
+      if (st.prod !== "Vacío") syncAutoLasers(s, st);
       save(); render();
     };
   });
@@ -559,7 +594,7 @@ document.getElementById("zOut").onclick = function() { zoom = Math.max(0.6, zoom
 document.getElementById("btnReset").onclick = function() {
   const s = SILOS.find(function(x) { return x.id === currentId; });
   if (confirm("¿Vaciar Silo #" + currentId + "?")) {
-    state[currentId] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, laserVal: s.h, laserCrater: 4.5, dens: 0 };
+    state[currentId] = { prod: "Vacío", emptyM: s.h, mode: "cono", cond: 1, angle: 21.5, laserVal: s.h, laserCenter: s.h, dens: 0 };
     save(); render();
   }
 };
