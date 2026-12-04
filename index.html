@@ -163,7 +163,7 @@ function getGrainPattern(ctx, prodName) {
   return pat;
 }
 
-let state = JSON.parse(localStorage.getItem("silos_tce_alt_v2")) || {};
+let state = JSON.parse(localStorage.getItem("silos_tce_alt_v3")) || {};
 let currentId = 1, yaw = -0.65, pitch = 0.42, zoom = 1.0;
 
 function syncAutoBoschAlt(s, st) {
@@ -195,7 +195,7 @@ SILOS.forEach(function(s) {
   }
 });
 
-function save() { localStorage.setItem("silos_tce_alt_v2", JSON.stringify(state)); }
+function save() { localStorage.setItem("silos_tce_alt_v3", JSON.stringify(state)); }
 
 function calcSilo(s, st) {
   const R = s.d / 2, area = Math.PI * R * R, maxVol = area * s.h;
@@ -233,8 +233,9 @@ function calcSilo(s, st) {
   } else if (st.mode === "crater") {
     dHoriz = Math.max(0.5, Math.min(R - 0.5, boschHoriz));
     rCrest = R - dHoriz;
-    crestH = Math.max(wallH, Math.min(s.h, s.h + boschVert));
-    const hRise = Math.max(0, crestH - wallH);
+    // Altura de la cresta medida desde el piso = altura en pared + (vacío en pared + altura indirecta Bosch)
+    const hRise = Math.max(0, st.emptyM + boschVert);
+    crestH = wallH + hRise;
 
     const vToCrest = area * crestH;
     const vOuterCut = (1 / 3) * Math.PI * hRise * (R * R + R * rCrest + rCrest * rCrest) - (Math.PI * rCrest * rCrest * hRise);
